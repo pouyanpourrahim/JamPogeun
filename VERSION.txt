@@ -1,2 +1,2 @@
-0.5
-UI fix: dark login text, no Show All control, root-level replacement archive.
+0.6
+QML compatibility fix: removed unsupported TextInput.textDirection property.

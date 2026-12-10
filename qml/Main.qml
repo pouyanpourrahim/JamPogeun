@@ -10,7 +10,7 @@ ApplicationWindow {
     height: 940
     minimumWidth: 1080
     minimumHeight: 700
-    title: "JamPogeun | نسخه ۰٫۵ | سامانه پیگیری و هماهنگی کالا"
+    title: "JamPogeun | نسخه ۰٫۶ | سامانه پیگیری و هماهنگی کالا"
     color: "#f3f6f5"
     font.family: "Segoe UI"
     font.pixelSize: 15
@@ -64,7 +64,7 @@ ApplicationWindow {
                 font.weight: Font.DemiBold
             }
             Text {
-                text: "سامانه پیگیری و هماهنگی کالا · نسخه ۰٫۵"
+                text: "سامانه پیگیری و هماهنگی کالا · نسخه ۰٫۶"
                 color: "#c9e2de"
                 font.pixelSize: 10
             }
@@ -962,7 +962,8 @@ ApplicationWindow {
                         selectedTextColor: "#ffffff"
                         horizontalAlignment: TextInput.AlignRight
                         verticalAlignment: TextInput.AlignVCenter
-                        textDirection: Qt.RightToLeft
+                        // TextInput determines bidi direction from entered characters.
+                        // Right alignment is set above; text direction follows the entered characters.
                         font.pixelSize: 16
                         font.family: "Segoe UI"
                         selectByMouse: true

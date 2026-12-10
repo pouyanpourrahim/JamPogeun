@@ -654,7 +654,7 @@ def main() -> int:
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("appController", controller)
     qml_path = Path(__file__).resolve().parent / "qml" / "Main.qml"
-    print(f"JamPogeun v0.5 | Loading QML: {qml_path}", flush=True)
+    print(f"JamPogeun v0.6 | Loading QML: {qml_path}", flush=True)
     engine.load(QUrl.fromLocalFile(str(qml_path)))
     if not engine.rootObjects():
         return 1
