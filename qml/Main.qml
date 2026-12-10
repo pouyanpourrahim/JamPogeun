@@ -963,7 +963,7 @@ ApplicationWindow {
                         horizontalAlignment: TextInput.AlignRight
                         verticalAlignment: TextInput.AlignVCenter
                         // TextInput determines bidi direction from entered characters.
-                        // Right alignment is set above; text direction follows the entered characters.
+                        // Right alignment is set above; TextInput has no textDirection property.
                         font.pixelSize: 16
                         font.family: "Segoe UI"
                         selectByMouse: true

@@ -32,6 +32,16 @@ PERSIAN_MONTHS = [
 ]
 
 
+def system_local_now() -> datetime:
+    """Return the computer's current local date/time (OS clock and timezone)."""
+    return datetime.now()
+
+
+def system_local_date() -> date:
+    """Return today's date according to the computer's system clock."""
+    return system_local_now().date()
+
+
 def fa_digits(value: Any) -> str:
     return str(value).translate(PERSIAN_DIGITS)
 
@@ -161,7 +171,7 @@ class Repository:
         count = self.conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0]
         if count:
             return
-        today = date.today()
+        today = system_local_date()
         samples = [
             ("کاغذ A4", "pending", "", "", "", 0),
             ("کارتریج چاپگر", "rejected", "", "", "موجودی فروشگاه کافی نیست", 1),
@@ -169,7 +179,7 @@ class Repository:
             ("دفتر ۱۰۰ برگ", "approved2", "۳۰ عدد", "انبار شماره ۲", "", 4),
         ]
         for title, status, quantity, source, reason, days_ago in samples:
-            stamp = datetime.combine(today - timedelta(days=days_ago), datetime.now().time()).isoformat(timespec="seconds")
+            stamp = datetime.combine(today - timedelta(days=days_ago), system_local_now().time()).isoformat(timespec="seconds")
             cur = self.conn.execute(
                 "INSERT INTO conversations(title,status,quantity,source,reason,created_at,updated_at,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?)",
                 (title, status, quantity, source, reason, stamp, stamp, "کاربر نمونه", "کاربر نمونه"),
@@ -190,7 +200,7 @@ class Repository:
         self.conn.commit()
 
     def add_message(self, cid: int, sender: str, text: str, stamp: str | None = None, commit: bool = True) -> None:
-        stamp = stamp or datetime.now().isoformat(timespec="seconds")
+        stamp = stamp or system_local_now().isoformat(timespec="seconds")
         self.conn.execute(
             "INSERT INTO messages(conversation_id,sender,text,created_at) VALUES(?,?,?,?)",
             (cid, sender, text, stamp),
@@ -221,7 +231,7 @@ class Repository:
         return dict(row) if row else None
 
     def create_conversation(self, title: str, actor: str) -> int:
-        now = datetime.now().isoformat(timespec="seconds")
+        now = system_local_now().isoformat(timespec="seconds")
         cur = self.conn.execute(
             "INSERT INTO conversations(title,status,created_at,updated_at,created_by,updated_by) VALUES(?,?,?,?,?,?)",
             (title, "pending", now, now, actor, actor),
@@ -244,7 +254,7 @@ class Repository:
         self.conn.commit()
 
     def history(self, days: int = 15) -> list[dict[str, str]]:
-        since = (date.today() - timedelta(days=days - 1)).isoformat()
+        since = (system_local_date() - timedelta(days=days - 1)).isoformat()
         rows = self.conn.execute(
             "SELECT title, updated_at FROM conversations WHERE substr(updated_at,1,10)>=? ORDER BY updated_at DESC",
             (since,),
@@ -337,11 +347,15 @@ class AppController(QObject):
         self._username = ""
         self._last_username = str(self._settings.value("last_username", "") or "")
         self._logged_in = False
-        self._selected_date = ""
-        today_jy, today_jm, _ = gregorian_to_jalali(date.today().year, date.today().month, date.today().day)
+        # On launch, show only the day indicated by the computer's system clock.
+        # A manually selected date is kept unchanged by ordinary data refreshes.
+        today = system_local_date()
+        today_iso = today.isoformat()
+        self._selected_date = today_iso
+        today_jy, today_jm, _ = gregorian_to_jalali(today.year, today.month, today.day)
         self._jalali_year = today_jy
         self._jalali_month = today_jm
-        self._selected_calendar_date = date.today().isoformat()
+        self._selected_calendar_date = today_iso
         self._refresh_all()
 
     def _refresh_all(self):
@@ -397,7 +411,7 @@ class AppController(QObject):
                 "inMonth": jm == self._jalali_month and jy == self._jalali_year,
                 "hasItems": iso in activity,
                 "selected": iso == self._selected_calendar_date,
-                "isToday": iso == date.today().isoformat(),
+                "isToday": iso == system_local_date().isoformat(),
             })
         self._calendar_days = days
         self.calendarChanged.emit()
@@ -541,7 +555,11 @@ class AppController(QObject):
             self.notification.emit("ابتدا وارد برنامه شوید.")
             return
         cid = self.repo.create_conversation(title, self._username)
-        self._selected_date = ""
+        today = system_local_date()
+        today_iso = today.isoformat()
+        self._selected_date = today_iso
+        self._selected_calendar_date = today_iso
+        self._jalali_year, self._jalali_month, _ = gregorian_to_jalali(today.year, today.month, today.day)
         self._current_id = cid
         self._refresh_all()
         self.currentConversationChanged.emit()
@@ -560,7 +578,7 @@ class AppController(QObject):
             self.notification.emit("این گفت‌وگو با تأیید مرحله دوم بسته شده است.")
             return
         self.repo.add_message(self._current_id, self._username, text)
-        now = datetime.now().isoformat(timespec="seconds")
+        now = system_local_now().isoformat(timespec="seconds")
         updates = {"updated_at": now, "updated_by": self._username}
         if item["status"] in ("approved1", "rejected"):
             updates["status"] = "pending"
@@ -580,7 +598,7 @@ class AppController(QObject):
         if item["status"] == "approved2":
             self.notification.emit("این گفت‌وگو نهایی شده است.")
             return
-        now = datetime.now().isoformat(timespec="seconds")
+        now = system_local_now().isoformat(timespec="seconds")
         if approve:
             quantity = (quantity or "").strip()
             source = (source or "").strip()
@@ -654,7 +672,7 @@ def main() -> int:
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("appController", controller)
     qml_path = Path(__file__).resolve().parent / "qml" / "Main.qml"
-    print(f"JamPogeun v0.6 | Loading QML: {qml_path}", flush=True)
+    print(f"JamPogeun v0.7 | Loading QML: {qml_path}", flush=True)
     engine.load(QUrl.fromLocalFile(str(qml_path)))
     if not engine.rootObjects():
         return 1

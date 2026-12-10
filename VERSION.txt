@@ -1,2 +1,3 @@
-0.6
-QML compatibility fix: removed unsupported TextInput.textDirection property.
+0.7
+Default date follows the computer system clock; manually selected dates persist through refreshes.
+No hard-coded Tehran timezone.
