@@ -10,14 +10,15 @@ ApplicationWindow {
     height: 940
     minimumWidth: 1080
     minimumHeight: 700
-    title: "JamPogeun"
-    color: "#fbfcfb"
+    title: "JamPogeun | سامانه پیگیری و هماهنگی کالا"
+    color: "#f3f6f5"
     font.family: "Segoe UI"
     font.pixelSize: 15
 
     property string drawerMode: ""
     property bool newCubeDialogOpen: false
     property string noticeText: ""
+    property string loginError: ""
 
     function statusColor(status) {
         if (status === "rejected") return "#ed1c2b"
@@ -47,26 +48,62 @@ ApplicationWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        height: 48
-        color: "#11776f"
+        height: 62
+        color: "#116f68"
         z: 2
 
-        Text {
-            text: "JamPogeun"
+        Column {
             anchors.left: parent.left
-            anchors.leftMargin: 12
+            anchors.leftMargin: 24
             anchors.verticalCenter: parent.verticalCenter
-            color: "#101817"
-            font.pixelSize: 24
-            font.weight: Font.Medium
+            spacing: 1
+            Text {
+                text: "JamPogeun"
+                color: "white"
+                font.pixelSize: 22
+                font.weight: Font.DemiBold
+            }
+            Text {
+                text: "سامانه پیگیری و هماهنگی کالا"
+                color: "#c9e2de"
+                font.pixelSize: 10
+            }
         }
-        Text {
-            text: appController.username
+
+        Row {
             anchors.right: parent.right
-            anchors.rightMargin: 14
+            anchors.rightMargin: 18
             anchors.verticalCenter: parent.verticalCenter
-            color: "#071c1a"
-            font.pixelSize: 23
+            layoutDirection: Qt.RightToLeft
+            spacing: 10
+            Rectangle {
+                width: 34; height: 34; radius: 17
+                color: "#e3f1ee"
+                Text {
+                    anchors.centerIn: parent
+                    text: appController.username.length > 0 ? appController.username.substring(0, 1).toUpperCase() : "؟"
+                    color: "#116f68"
+                    font.pixelSize: 16
+                    font.bold: true
+                }
+            }
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 1
+                Text { text: "کاربر فعال"; color: "#c9e2de"; font.pixelSize: 10; horizontalAlignment: Text.AlignRight; width: 100 }
+                Text { text: appController.username; color: "white"; font.pixelSize: 14; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignRight; width: 100; elide: Text.ElideRight }
+            }
+            Button {
+                text: "تغییر کاربر"
+                height: 34
+                onClicked: {
+                    chatOverlay.visible = false
+                    approvalDialog.visible = false
+                    appController.logout()
+                }
+                background: Rectangle { radius: 7; color: "#0d625c"; border.color: "#438d86"; border.width: 1 }
+                contentItem: Text { text: parent.text; color: "white"; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+            }
         }
     }
 
@@ -79,45 +116,61 @@ ApplicationWindow {
         anchors.bottom: parent.bottom
         clip: true
 
-        Text {
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.leftMargin: 30
-            anchors.topMargin: 18
-            text: appController.filterLabel
-            color: "#7a8885"
-            font.pixelSize: 13
-        }
+        Rectangle { anchors.fill: parent; color: "#f5f8f7"; z: -1 }
 
-        Button {
-            visible: appController.filterLabel !== "همه مکعب‌ها"
+        RowLayout {
             anchors.top: parent.top
             anchors.left: parent.left
+            anchors.right: parent.right
             anchors.leftMargin: 30
-            anchors.topMargin: 43
-            text: "نمایش همه"
-            onClicked: appController.clearDateFilter()
-            background: Rectangle { radius: 8; color: "#e8efed" }
-            contentItem: Text { text: parent.text; color: "#176f68"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+            anchors.rightMargin: 30
+            anchors.topMargin: 22
+            height: 56
+            layoutDirection: Qt.RightToLeft
+            spacing: 14
+            Column {
+                Layout.fillWidth: true
+                spacing: 3
+                Text { text: "مدیریت مکعب‌ها"; width: parent.width; horizontalAlignment: Text.AlignRight; color: "#233a36"; font.pixelSize: 21; font.weight: Font.DemiBold }
+                Text { text: "درخواست‌ها، وضعیت‌ها و گفت‌وگوهای ثبت‌شده"; width: parent.width; horizontalAlignment: Text.AlignRight; color: "#788985"; font.pixelSize: 12 }
+            }
+            Rectangle {
+                width: 1; height: 36; color: "#dce6e3"
+                Layout.alignment: Qt.AlignVCenter
+            }
+            Column {
+                Layout.alignment: Qt.AlignVCenter
+                spacing: 2
+                Text { text: "نمایش فعلی"; color: "#84928f"; font.pixelSize: 10 }
+                Text { text: appController.filterLabel; color: "#315d56"; font.pixelSize: 13; font.weight: Font.Medium }
+            }
+            Button {
+                visible: appController.filterLabel !== "همه مکعب‌ها"
+                text: "نمایش همه"
+                Layout.alignment: Qt.AlignVCenter
+                onClicked: appController.clearDateFilter()
+                background: Rectangle { radius: 7; color: "#e5efec"; border.color: "#cbded9"; border.width: 1 }
+                contentItem: Text { text: parent.text; color: "#176f68"; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+            }
         }
 
         Flow {
             id: cardsFlow
             anchors.top: parent.top
-            anchors.topMargin: 34
+            anchors.topMargin: 104
             anchors.right: parent.right
-            anchors.rightMargin: 40
-            width: Math.min(parent.width - 80, 900)
-            spacing: 34
+            anchors.rightMargin: 30
+            width: Math.min(parent.width - 60, 1120)
+            spacing: 22
             flow: Flow.LeftToRight
             layoutDirection: Qt.RightToLeft
 
             Repeater {
                 model: appController.conversationModel
                 delegate: Rectangle {
-                    width: 154
-                    height: 194
-                    radius: 29
+                    width: 190
+                    height: 218
+                    radius: 17
                     color: root.statusColor(model.status)
                     border.width: model.status === "approved2" ? 1 : 0
                     border.color: "#0e6f68"
@@ -133,14 +186,14 @@ ApplicationWindow {
                     Column {
                         anchors.fill: parent
                         anchors.margins: 17
-                        spacing: 13
+                        spacing: 10
                         Text {
                             text: model.title
                             width: parent.width
                             horizontalAlignment: Text.AlignRight
                             color: root.statusTextColor(model.status)
-                            font.pixelSize: 21
-                            font.weight: Font.Medium
+                            font.pixelSize: 18
+                            font.weight: Font.DemiBold
                             wrapMode: Text.WordWrap
                         }
                         Text {
@@ -172,12 +225,25 @@ ApplicationWindow {
                             wrapMode: Text.WordWrap
                         }
                         Item { width: 1; height: 1 }
+                        Item { width: 1; height: 3 }
+                        Rectangle { width: parent.width; height: 1; color: root.statusTextColor(model.status); opacity: 0.18 }
                         Text {
-                            anchors.right: parent.right
+                            width: parent.width
                             text: model.statusLabel
                             color: root.statusTextColor(model.status)
-                            opacity: 0.78
+                            opacity: 0.90
                             font.pixelSize: 11
+                            font.weight: Font.DemiBold
+                            horizontalAlignment: Text.AlignRight
+                        }
+                        Text {
+                            width: parent.width
+                            text: "آخرین اقدام: " + model.updatedBy
+                            color: root.statusTextColor(model.status)
+                            opacity: 0.76
+                            font.pixelSize: 10
+                            horizontalAlignment: Text.AlignRight
+                            elide: Text.ElideRight
                         }
                     }
                 }
@@ -215,7 +281,7 @@ ApplicationWindow {
     // Right-side icon rail
     Rectangle {
         id: sideRail
-        width: 36
+        width: 44
         anchors.top: topBar.bottom
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -223,16 +289,16 @@ ApplicationWindow {
         z: 4
 
         Rectangle {
-            width: 36; height: 44; color: drawerMode === "calendar" ? "#0d625c" : "transparent"
+            width: 44; height: 48; color: drawerMode === "calendar" ? "#0d625c" : "transparent"
             anchors.top: parent.top
             anchors.topMargin: 5
             Image { source: "../assets/calendar.svg"; width: 23; height: 23; anchors.centerIn: parent }
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: drawerMode = drawerMode === "calendar" ? "" : "calendar" }
         }
         Rectangle {
-            width: 36; height: 44; color: drawerMode === "history" ? "#0d625c" : "transparent"
+            width: 44; height: 48; color: drawerMode === "history" ? "#0d625c" : "transparent"
             anchors.top: parent.top
-            anchors.topMargin: 50
+            anchors.topMargin: 54
             Image { source: "../assets/paper.svg"; width: 23; height: 25; anchors.centerIn: parent }
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: drawerMode = drawerMode === "history" ? "" : "history" }
         }
@@ -243,7 +309,7 @@ ApplicationWindow {
         id: rightDrawer
         visible: drawerMode !== ""
         z: 3
-        width: 365
+        width: 350
         anchors.top: topBar.bottom
         anchors.bottom: parent.bottom
         anchors.right: sideRail.left
@@ -433,16 +499,17 @@ ApplicationWindow {
             height: Math.min(parent.height - 150, 625)
             anchors.centerIn: parent
             color: "#ffffff"
-            border.width: 4
-            border.color: "#16877e"
+            radius: 12
+            border.width: 1
+            border.color: "#b8d4ce"
 
             Rectangle {
                 id: chatHeader
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
-                height: 76
-                color: "#16877e"
+                height: 68
+                color: "#116f68"
                 Text {
                     text: appController.currentTitle
                     anchors.right: parent.right
@@ -484,7 +551,7 @@ ApplicationWindow {
                 anchors.top: chatHeader.bottom
                 anchors.left: parent.left
                 anchors.right: parent.right
-                height: 38
+                height: 42
                 visible: appController.currentQuantity !== "" || appController.currentReason !== ""
                 layoutDirection: Qt.RightToLeft
                 spacing: 18
@@ -496,7 +563,7 @@ ApplicationWindow {
             ListView {
                 id: messageList
                 anchors.top: chatHeader.bottom
-                anchors.topMargin: (appController.currentQuantity !== "" || appController.currentReason !== "") ? 38 : 0
+                anchors.topMargin: (appController.currentQuantity !== "" || appController.currentReason !== "") ? 42 : 0
                 anchors.bottom: bottomBar.top
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -507,25 +574,40 @@ ApplicationWindow {
                 onCountChanged: Qt.callLater(function() { positionViewAtEnd() })
                 delegate: Item {
                     width: ListView.view.width
-                    height: bubble.height + 12
-                    Row {
+                    height: messageColumn.implicitHeight + 12
+                    Item {
                         anchors.fill: parent
-                        layoutDirection: model.isMine ? Qt.RightToLeft : Qt.LeftToRight
-                        Rectangle {
-                            id: bubble
-                            width: Math.min(messageText.implicitWidth + 30, ListView.view.width * 0.65)
-                            height: messageText.implicitHeight + 28
-                            radius: 12
-                            color: model.sender === "سیستم" ? "#edf4f2" : (model.isMine ? "#dff1ed" : "#f1f2f2")
+                        Column {
+                            id: messageColumn
+                            anchors.right: model.isMine ? parent.right : undefined
+                            anchors.left: model.isMine ? undefined : parent.left
+                            width: Math.min(Math.max(messageText.implicitWidth + 30, 150), ListView.view.width * 0.68)
+                            spacing: 4
                             Text {
-                                id: messageText
-                                anchors.fill: parent
-                                anchors.margins: 14
-                                text: model.text
-                                color: "#21302e"
-                                font.pixelSize: 14
-                                wrapMode: Text.WordWrap
-                                horizontalAlignment: Text.AlignRight
+                                width: parent.width
+                                text: model.sender + "  ·  " + model.time
+                                color: "#82918d"
+                                font.pixelSize: 10
+                                horizontalAlignment: model.isMine ? Text.AlignRight : Text.AlignLeft
+                                elide: Text.ElideRight
+                            }
+                            Rectangle {
+                                width: parent.width
+                                height: messageText.implicitHeight + 26
+                                radius: 11
+                                color: model.isMine ? "#e1f1ed" : "#f0f3f2"
+                                border.width: 1
+                                border.color: model.isMine ? "#c7e3dc" : "#e3e9e7"
+                                Text {
+                                    id: messageText
+                                    anchors.fill: parent
+                                    anchors.margins: 13
+                                    text: model.text
+                                    color: "#21302e"
+                                    font.pixelSize: 13
+                                    wrapMode: Text.WordWrap
+                                    horizontalAlignment: Text.AlignRight
+                                }
                             }
                         }
                     }
@@ -622,8 +704,8 @@ ApplicationWindow {
             anchors.centerIn: parent
             color: "#ffffff"
             radius: 8
-            border.width: 3
-            border.color: "#16877e"
+            border.width: 1
+            border.color: "#b8d4ce"
 
             Row {
                 anchors.top: parent.top
@@ -775,8 +857,112 @@ ApplicationWindow {
     Connections {
         target: appController
         function onNotification(message) {
-            noticeText = message
-            noticeTimer.restart()
+            if (!appController.isLoggedIn) {
+                loginError = message
+            } else {
+                noticeText = message
+                noticeTimer.restart()
+            }
+        }
+    }
+
+    // First screen: each session begins by identifying the active operator.
+    Rectangle {
+        id: loginScreen
+        anchors.fill: parent
+        visible: !appController.isLoggedIn
+        z: 1000
+        color: "#eaf0ee"
+
+        Rectangle {
+            anchors.fill: parent
+            color: "#0c514b"
+            opacity: 0.08
+        }
+
+        Rectangle {
+            width: 440
+            height: 410
+            anchors.centerIn: parent
+            radius: 16
+            color: "white"
+            border.width: 1
+            border.color: "#d5e3df"
+
+            Column {
+                anchors.fill: parent
+                anchors.margins: 34
+                spacing: 15
+                Rectangle {
+                    width: 58; height: 58; radius: 15
+                    color: "#116f68"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    Text { anchors.centerIn: parent; text: "J"; color: "white"; font.pixelSize: 30; font.weight: Font.DemiBold }
+                }
+                Text {
+                    text: "ورود به JamPogeun"
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    color: "#203a35"
+                    font.pixelSize: 23
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    text: "برای ثبت و پیگیری فعالیت‌ها، نام کاربری خود را وارد کنید."
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    color: "#788985"
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
+                }
+                Item { width: 1; height: 4 }
+                Text {
+                    text: "نام کاربری"
+                    width: parent.width
+                    horizontalAlignment: Text.AlignRight
+                    color: "#405d57"
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                }
+                TextField {
+                    id: loginField
+                    width: parent.width
+                    height: 48
+                    text: appController.lastUsername
+                    maximumLength: 32
+                    placeholderText: "مثلاً: Pouyan"
+                    horizontalAlignment: Text.AlignRight
+                    font.pixelSize: 15
+                    selectByMouse: true
+                    background: Rectangle { radius: 8; color: "#fbfdfc"; border.width: 1; border.color: loginField.activeFocus ? "#16877e" : "#cadbd6" }
+                    onTextChanged: loginError = ""
+                    onAccepted: appController.login(text)
+                }
+                Text {
+                    width: parent.width
+                    height: 18
+                    text: loginError
+                    visible: loginError.length > 0
+                    horizontalAlignment: Text.AlignRight
+                    color: "#c33a43"
+                    font.pixelSize: 11
+                }
+                Button {
+                    text: "ورود به برنامه"
+                    width: parent.width
+                    height: 48
+                    onClicked: appController.login(loginField.text)
+                    background: Rectangle { radius: 8; color: "#116f68" }
+                    contentItem: Text { text: parent.text; color: "white"; font.pixelSize: 14; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                }
+                Text {
+                    text: "نام واردشده به‌عنوان شناسه فعالیت‌های این نشست ثبت می‌شود."
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    color: "#9aa8a4"
+                    font.pixelSize: 10
+                }
+            }
         }
     }
 }

@@ -19,7 +19,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
-from PySide6.QtCore import QStandardPaths
+from PySide6.QtCore import QStandardPaths, QSettings
 
 
 # ---------------------------------------------------------------------------
@@ -130,7 +130,9 @@ class Repository:
                 source TEXT NOT NULL DEFAULT '',
                 reason TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                created_by TEXT NOT NULL DEFAULT '',
+                updated_by TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE IF NOT EXISTS messages (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -142,6 +144,17 @@ class Repository:
             );
             """
         )
+        # Upgrade databases created by earlier prototypes without losing user data.
+        columns = {row[1] for row in self.conn.execute("PRAGMA table_info(conversations)")}
+        if "created_by" not in columns:
+            self.conn.execute("ALTER TABLE conversations ADD COLUMN created_by TEXT NOT NULL DEFAULT ''")
+        if "updated_by" not in columns:
+            self.conn.execute("ALTER TABLE conversations ADD COLUMN updated_by TEXT NOT NULL DEFAULT ''")
+        # Legacy prototype used the generic sender label "شما". It cannot
+        # safely be assigned to the newly entered operator identity.
+        self.conn.execute("UPDATE messages SET sender='کاربر قبلی' WHERE sender='شما'")
+        self.conn.execute("UPDATE conversations SET created_by='کاربر قبلی' WHERE created_by=''")
+        self.conn.execute("UPDATE conversations SET updated_by='کاربر قبلی' WHERE updated_by=''")
         self.conn.commit()
 
     def _seed_if_empty(self) -> None:
@@ -158,22 +171,22 @@ class Repository:
         for title, status, quantity, source, reason, days_ago in samples:
             stamp = datetime.combine(today - timedelta(days=days_ago), datetime.now().time()).isoformat(timespec="seconds")
             cur = self.conn.execute(
-                "INSERT INTO conversations(title,status,quantity,source,reason,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
-                (title, status, quantity, source, reason, stamp, stamp),
+                "INSERT INTO conversations(title,status,quantity,source,reason,created_at,updated_at,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?)",
+                (title, status, quantity, source, reason, stamp, stamp, "کاربر نمونه", "کاربر نمونه"),
             )
             cid = cur.lastrowid
             if title == "کاغذ A4":
                 self.add_message(cid, "همکار", "لطفاً تعداد موردنیاز را بررسی کنید.", stamp, commit=False)
-                self.add_message(cid, "شما", "در حال بررسی است.", stamp, commit=False)
+                self.add_message(cid, "کاربر نمونه", "در حال بررسی است.", stamp, commit=False)
             elif title == "کارتریج چاپگر":
                 self.add_message(cid, "همکار", "برای این کالا درخواست ثبت شده است.", stamp, commit=False)
-                self.add_message(cid, "شما", "فعلاً امکان تأمین آن وجود ندارد.", stamp, commit=False)
+                self.add_message(cid, "کاربر نمونه", "فعلاً امکان تأمین آن وجود ندارد.", stamp, commit=False)
             elif title == "تونر مشکی":
                 self.add_message(cid, "همکار", "برای سفارش تونر اقدام شود.", stamp, commit=False)
-                self.add_message(cid, "شما", "تأیید مرحله اول ثبت شد.", stamp, commit=False)
+                self.add_message(cid, "کاربر نمونه", "تأیید مرحله اول ثبت شد.", stamp, commit=False)
             else:
                 self.add_message(cid, "همکار", "درخواست نهایی شده است.", stamp, commit=False)
-                self.add_message(cid, "شما", "تأیید مرحله دوم ثبت شد.", stamp, commit=False)
+                self.add_message(cid, "کاربر نمونه", "تأیید مرحله دوم ثبت شد.", stamp, commit=False)
         self.conn.commit()
 
     def add_message(self, cid: int, sender: str, text: str, stamp: str | None = None, commit: bool = True) -> None:
@@ -207,17 +220,19 @@ class Repository:
         row = self.conn.execute("SELECT * FROM conversations WHERE id=?", (cid,)).fetchone()
         return dict(row) if row else None
 
-    def create_conversation(self, title: str) -> int:
+    def create_conversation(self, title: str, actor: str) -> int:
         now = datetime.now().isoformat(timespec="seconds")
         cur = self.conn.execute(
-            "INSERT INTO conversations(title,status,created_at,updated_at) VALUES(?,?,?,?)",
-            (title, "pending", now, now),
+            "INSERT INTO conversations(title,status,created_at,updated_at,created_by,updated_by) VALUES(?,?,?,?,?,?)",
+            (title, "pending", now, now, actor, actor),
         )
+        conversation_id = int(cur.lastrowid)
+        self.add_message(conversation_id, actor, "این مکعب ایجاد شد و در انتظار بررسی قرار گرفت.", now, commit=False)
         self.conn.commit()
-        return int(cur.lastrowid)
+        return conversation_id
 
     def update_conversation(self, cid: int, **fields: str) -> None:
-        allowed = {"status", "quantity", "source", "reason", "updated_at"}
+        allowed = {"status", "quantity", "source", "reason", "updated_at", "created_by", "updated_by"}
         fields = {key: value for key, value in fields.items() if key in allowed}
         if not fields:
             return
@@ -277,7 +292,7 @@ class ConversationModel(DictListModel):
             "id": b"id", "title": b"title", "status": b"status",
             "statusLabel": b"statusLabel", "quantity": b"quantity",
             "source": b"source", "reason": b"reason", "activityDate": b"activityDate",
-            "messageCount": b"messageCount",
+            "messageCount": b"messageCount", "updatedBy": b"updatedBy",
         })
 
 
@@ -318,7 +333,10 @@ class AppController(QObject):
         self.messagesModel = MessageModel()
         self.historyModel = HistoryModel()
         self._current_id = 0
-        self._username = "نام کاربری"
+        self._settings = QSettings("JamPogeun", "JamPogeun")
+        self._username = ""
+        self._last_username = str(self._settings.value("last_username", "") or "")
+        self._logged_in = False
         self._selected_date = ""
         today_jy, today_jm, _ = gregorian_to_jalali(date.today().year, date.today().month, date.today().day)
         self._jalali_year = today_jy
@@ -341,6 +359,7 @@ class AppController(QObject):
         for row in rows:
             row["statusLabel"] = STATUS_LABELS.get(row["status"], row["status"])
             row["activityDate"] = jalali_string(row["activity_date"])
+            row["updatedBy"] = row.get("updated_by", "") or row.get("created_by", "") or "—"
             formatted.append(row)
         self.conversationsModel.set_rows(formatted)
 
@@ -358,7 +377,7 @@ class AppController(QObject):
             formatted.append({
                 **row,
                 "time": fa_digits(created.strftime("%H:%M")),
-                "isMine": row["sender"] in ("شما", self._username),
+                "isMine": bool(self._username) and row["sender"] == self._username,
             })
         self.messagesModel.set_rows(formatted)
 
@@ -401,6 +420,14 @@ class AppController(QObject):
     @Property(str, notify=dataChanged)
     def username(self):
         return self._username
+
+    @Property(str, notify=dataChanged)
+    def lastUsername(self):
+        return self._last_username
+
+    @Property(bool, notify=dataChanged)
+    def isLoggedIn(self):
+        return self._logged_in
 
     @Property(int, notify=dataChanged)
     def conversationCount(self):
@@ -468,6 +495,33 @@ class AppController(QObject):
     def filterLabel(self):
         return jalali_string(self._selected_date) if self._selected_date else "همه مکعب‌ها"
 
+    @Slot(str)
+    def login(self, username: str):
+        username = " ".join((username or "").strip().split())
+        if not username:
+            self.notification.emit("برای ورود، نام کاربری را وارد کنید.")
+            return
+        if len(username) > 32:
+            self.notification.emit("نام کاربری نباید بیشتر از ۳۲ نویسه باشد.")
+            return
+        self._username = username
+        self._last_username = username
+        self._settings.setValue("last_username", username)
+        self._logged_in = True
+        self._refresh_messages()
+        self.dataChanged.emit()
+        self.currentConversationChanged.emit()
+        self.notification.emit(f"خوش آمدید، {username}.")
+
+    @Slot()
+    def logout(self):
+        self._logged_in = False
+        self._username = ""
+        self._current_id = 0
+        self._refresh_messages()
+        self.currentConversationChanged.emit()
+        self.dataChanged.emit()
+
     @Slot(int)
     def openConversation(self, conversation_id: int):
         item = self.repo.get_conversation(int(conversation_id))
@@ -483,7 +537,10 @@ class AppController(QObject):
         if not title:
             self.notification.emit("نام مکعب را وارد کنید.")
             return
-        cid = self.repo.create_conversation(title)
+        if not self._logged_in:
+            self.notification.emit("ابتدا وارد برنامه شوید.")
+            return
+        cid = self.repo.create_conversation(title, self._username)
         self._selected_date = ""
         self._current_id = cid
         self._refresh_all()
@@ -493,6 +550,9 @@ class AppController(QObject):
     @Slot(str)
     def sendMessage(self, text: str):
         text = (text or "").strip()
+        if not self._logged_in:
+            self.notification.emit("ابتدا وارد برنامه شوید.")
+            return
         item = self._current()
         if not item or not text:
             return
@@ -501,7 +561,7 @@ class AppController(QObject):
             return
         self.repo.add_message(self._current_id, self._username, text)
         now = datetime.now().isoformat(timespec="seconds")
-        updates = {"updated_at": now}
+        updates = {"updated_at": now, "updated_by": self._username}
         if item["status"] in ("approved1", "rejected"):
             updates["status"] = "pending"
             # Keep quantity and source as defaults after reopening.
@@ -511,6 +571,9 @@ class AppController(QObject):
 
     @Slot(bool, str, str, str)
     def submitDecision(self, approve: bool, quantity: str, source: str, reason: str):
+        if not self._logged_in:
+            self.notification.emit("ابتدا وارد برنامه شوید.")
+            return
         item = self._current()
         if not item:
             return
@@ -527,10 +590,10 @@ class AppController(QObject):
             next_status = "approved2" if item["status"] == "approved1" else "approved1"
             self.repo.update_conversation(
                 self._current_id, status=next_status, quantity=quantity,
-                source=source, reason="", updated_at=now,
+                source=source, reason="", updated_at=now, updated_by=self._username,
             )
             label = STATUS_LABELS[next_status]
-            self.repo.add_message(self._current_id, "سیستم", f"{label} ثبت شد. تعداد: {quantity} | منبع: {source}")
+            self.repo.add_message(self._current_id, self._username, f"{label} ثبت شد. تعداد: {quantity} | منبع: {source}")
             self.notification.emit(f"{label} ثبت شد.")
         else:
             reason = (reason or "").strip()
@@ -538,9 +601,9 @@ class AppController(QObject):
                 self.notification.emit("لطفاً علت مخالفت را وارد کنید.")
                 return
             self.repo.update_conversation(
-                self._current_id, status="rejected", reason=reason, updated_at=now,
+                self._current_id, status="rejected", reason=reason, updated_at=now, updated_by=self._username,
             )
-            self.repo.add_message(self._current_id, "سیستم", f"مخالفت ثبت شد: {reason}")
+            self.repo.add_message(self._current_id, self._username, f"مخالفت ثبت شد: {reason}")
             self.notification.emit("مخالفت ثبت شد.")
         self._refresh_all()
         self.currentConversationChanged.emit()
