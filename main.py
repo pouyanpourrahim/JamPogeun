@@ -493,7 +493,7 @@ class AppController(QObject):
 
     @Property(str, notify=dataChanged)
     def filterLabel(self):
-        return jalali_string(self._selected_date) if self._selected_date else "همه مکعب‌ها"
+        return jalali_string(self._selected_date) if self._selected_date else ""
 
     @Slot(str)
     def login(self, username: str):
@@ -622,12 +622,6 @@ class AppController(QObject):
         self._refresh_calendar()
         self.dataChanged.emit()
 
-    @Slot()
-    def clearDateFilter(self):
-        self._selected_date = ""
-        self._refresh_conversations()
-        self.dataChanged.emit()
-
     @Slot(int)
     def changeMonth(self, delta: int):
         month = self._jalali_month + int(delta)
@@ -660,6 +654,7 @@ def main() -> int:
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("appController", controller)
     qml_path = Path(__file__).resolve().parent / "qml" / "Main.qml"
+    print(f"JamPogeun v0.5 | Loading QML: {qml_path}", flush=True)
     engine.load(QUrl.fromLocalFile(str(qml_path)))
     if not engine.rootObjects():
         return 1

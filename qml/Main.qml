@@ -10,7 +10,7 @@ ApplicationWindow {
     height: 940
     minimumWidth: 1080
     minimumHeight: 700
-    title: "JamPogeun | سامانه پیگیری و هماهنگی کالا"
+    title: "JamPogeun | نسخه ۰٫۵ | سامانه پیگیری و هماهنگی کالا"
     color: "#f3f6f5"
     font.family: "Segoe UI"
     font.pixelSize: 15
@@ -64,7 +64,7 @@ ApplicationWindow {
                 font.weight: Font.DemiBold
             }
             Text {
-                text: "سامانه پیگیری و هماهنگی کالا"
+                text: "سامانه پیگیری و هماهنگی کالا · نسخه ۰٫۵"
                 color: "#c9e2de"
                 font.pixelSize: 10
             }
@@ -90,8 +90,16 @@ ApplicationWindow {
             Column {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 1
-                Text { text: "کاربر فعال"; color: "#c9e2de"; font.pixelSize: 10; horizontalAlignment: Text.AlignRight; width: 100 }
-                Text { text: appController.username; color: "white"; font.pixelSize: 14; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignRight; width: 100; elide: Text.ElideRight }
+                Text { text: "کاربر فعال"; color: "#c9e2de"; font.pixelSize: 10; horizontalAlignment: Text.AlignRight; width: 160 }
+                Text {
+                    text: appController.username
+                    color: "white"
+                    font.pixelSize: 14
+                    font.weight: Font.DemiBold
+                    horizontalAlignment: Text.AlignRight
+                    width: 160
+                    elide: Text.ElideRight
+                }
             }
             Button {
                 text: "تغییر کاربر"
@@ -135,22 +143,18 @@ ApplicationWindow {
                 Text { text: "درخواست‌ها، وضعیت‌ها و گفت‌وگوهای ثبت‌شده"; width: parent.width; horizontalAlignment: Text.AlignRight; color: "#788985"; font.pixelSize: 12 }
             }
             Rectangle {
-                width: 1; height: 36; color: "#dce6e3"
+                visible: appController.filterLabel !== ""
+                width: 1
+                height: 36
+                color: "#dce6e3"
                 Layout.alignment: Qt.AlignVCenter
             }
             Column {
+                visible: appController.filterLabel !== ""
                 Layout.alignment: Qt.AlignVCenter
                 spacing: 2
-                Text { text: "نمایش فعلی"; color: "#84928f"; font.pixelSize: 10 }
+                Text { text: "تاریخ انتخاب‌شده"; color: "#84928f"; font.pixelSize: 10 }
                 Text { text: appController.filterLabel; color: "#315d56"; font.pixelSize: 13; font.weight: Font.Medium }
-            }
-            Button {
-                visible: appController.filterLabel !== "همه مکعب‌ها"
-                text: "نمایش همه"
-                Layout.alignment: Qt.AlignVCenter
-                onClicked: appController.clearDateFilter()
-                background: Rectangle { radius: 7; color: "#e5efec"; border.color: "#cbded9"; border.width: 1 }
-                contentItem: Text { text: parent.text; color: "#176f68"; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
             }
         }
 
@@ -924,19 +928,54 @@ ApplicationWindow {
                     font.pixelSize: 13
                     font.weight: Font.Medium
                 }
-                TextField {
-                    id: loginField
+                // Use a plain TextInput instead of Controls.TextField so the
+                // text color is explicit and cannot be overridden by the active Qt style.
+                Rectangle {
+                    id: loginInputFrame
                     width: parent.width
                     height: 48
-                    text: appController.lastUsername
-                    maximumLength: 32
-                    placeholderText: "مثلاً: Pouyan"
-                    horizontalAlignment: Text.AlignRight
-                    font.pixelSize: 15
-                    selectByMouse: true
-                    background: Rectangle { radius: 8; color: "#fbfdfc"; border.width: 1; border.color: loginField.activeFocus ? "#16877e" : "#cadbd6" }
-                    onTextChanged: loginError = ""
-                    onAccepted: appController.login(text)
+                    radius: 8
+                    color: "#fbfdfc"
+                    border.width: loginField.activeFocus ? 2 : 1
+                    border.color: loginField.activeFocus ? "#16877e" : "#cadbd6"
+
+                    Text {
+                        anchors.right: parent.right
+                        anchors.rightMargin: 13
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "مثلاً: Pouyan"
+                        color: "#879590"
+                        font.pixelSize: 15
+                        font.family: "Segoe UI"
+                        visible: loginField.text.length === 0
+                        z: 0
+                    }
+                    TextInput {
+                        id: loginField
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        text: appController.lastUsername
+                        maximumLength: 32
+                        color: "#172b27"
+                        selectionColor: "#16877e"
+                        selectedTextColor: "#ffffff"
+                        horizontalAlignment: TextInput.AlignRight
+                        verticalAlignment: TextInput.AlignVCenter
+                        textDirection: Qt.RightToLeft
+                        font.pixelSize: 16
+                        font.family: "Segoe UI"
+                        selectByMouse: true
+                        focus: true
+                        cursorVisible: true
+                        z: 1
+                        onTextChanged: loginError = ""
+                        onAccepted: appController.login(text)
+                        Component.onCompleted: {
+                            cursorPosition = text.length
+                            forceActiveFocus()
+                        }
+                    }
                 }
                 Text {
                     width: parent.width

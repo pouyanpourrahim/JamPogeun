@@ -1,0 +1,2 @@
+0.5
+UI fix: dark login text, no Show All control, root-level replacement archive.
