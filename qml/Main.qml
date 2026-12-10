@@ -1,0 +1,782 @@
+import QtQuick 2.15
+import QtQuick.Controls 2.15
+import QtQuick.Layouts 1.15
+import QtQuick.Window 2.15
+
+ApplicationWindow {
+    id: root
+    visible: true
+    width: 1510
+    height: 940
+    minimumWidth: 1080
+    minimumHeight: 700
+    title: "JamPogeun"
+    color: "#fbfcfb"
+    font.family: "Segoe UI"
+    font.pixelSize: 15
+
+    property string drawerMode: ""
+    property bool newCubeDialogOpen: false
+    property string noticeText: ""
+
+    function statusColor(status) {
+        if (status === "rejected") return "#ed1c2b"
+        if (status === "approved1") return "#afe51b"
+        if (status === "approved2") return "#14877e"
+        return "#ffe45c"
+    }
+
+    function statusTextColor(status) {
+        return status === "approved2" || status === "rejected" ? "#ffffff" : "#17201f"
+    }
+
+    function createCube() {
+        if (newCubeName.text.trim().length === 0) {
+            noticeText = "نام مکعب را وارد کنید."
+            noticeTimer.restart()
+            return
+        }
+        appController.createConversation(newCubeName.text)
+        newCubeName.clear()
+        newCubeDialog.close()
+        chatOverlay.visible = true
+    }
+
+    Rectangle {
+        id: topBar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: 48
+        color: "#11776f"
+        z: 2
+
+        Text {
+            text: "JamPogeun"
+            anchors.left: parent.left
+            anchors.leftMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            color: "#101817"
+            font.pixelSize: 24
+            font.weight: Font.Medium
+        }
+        Text {
+            text: appController.username
+            anchors.right: parent.right
+            anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            color: "#071c1a"
+            font.pixelSize: 23
+        }
+    }
+
+    // Main canvas
+    Item {
+        id: mainCanvas
+        anchors.top: topBar.bottom
+        anchors.left: parent.left
+        anchors.right: sideRail.left
+        anchors.bottom: parent.bottom
+        clip: true
+
+        Text {
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.leftMargin: 30
+            anchors.topMargin: 18
+            text: appController.filterLabel
+            color: "#7a8885"
+            font.pixelSize: 13
+        }
+
+        Button {
+            visible: appController.filterLabel !== "همه مکعب‌ها"
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.leftMargin: 30
+            anchors.topMargin: 43
+            text: "نمایش همه"
+            onClicked: appController.clearDateFilter()
+            background: Rectangle { radius: 8; color: "#e8efed" }
+            contentItem: Text { text: parent.text; color: "#176f68"; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+        }
+
+        Flow {
+            id: cardsFlow
+            anchors.top: parent.top
+            anchors.topMargin: 34
+            anchors.right: parent.right
+            anchors.rightMargin: 40
+            width: Math.min(parent.width - 80, 900)
+            spacing: 34
+            flow: Flow.LeftToRight
+            layoutDirection: Qt.RightToLeft
+
+            Repeater {
+                model: appController.conversationModel
+                delegate: Rectangle {
+                    width: 154
+                    height: 194
+                    radius: 29
+                    color: root.statusColor(model.status)
+                    border.width: model.status === "approved2" ? 1 : 0
+                    border.color: "#0e6f68"
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            appController.openConversation(model.id)
+                            chatOverlay.visible = true
+                        }
+                    }
+                    Column {
+                        anchors.fill: parent
+                        anchors.margins: 17
+                        spacing: 13
+                        Text {
+                            text: model.title
+                            width: parent.width
+                            horizontalAlignment: Text.AlignRight
+                            color: root.statusTextColor(model.status)
+                            font.pixelSize: 21
+                            font.weight: Font.Medium
+                            wrapMode: Text.WordWrap
+                        }
+                        Text {
+                            visible: model.status === "rejected" && model.reason !== ""
+                            text: "علت: " + model.reason
+                            width: parent.width
+                            horizontalAlignment: Text.AlignRight
+                            color: root.statusTextColor(model.status)
+                            font.pixelSize: 13
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: 3
+                        }
+                        Text {
+                            visible: model.status === "approved1" || model.status === "approved2"
+                            text: "تعداد: " + model.quantity
+                            width: parent.width
+                            horizontalAlignment: Text.AlignRight
+                            color: root.statusTextColor(model.status)
+                            font.pixelSize: 14
+                            wrapMode: Text.WordWrap
+                        }
+                        Text {
+                            visible: model.status === "approved1" || model.status === "approved2"
+                            text: "منبع: " + model.source
+                            width: parent.width
+                            horizontalAlignment: Text.AlignRight
+                            color: root.statusTextColor(model.status)
+                            font.pixelSize: 13
+                            wrapMode: Text.WordWrap
+                        }
+                        Item { width: 1; height: 1 }
+                        Text {
+                            anchors.right: parent.right
+                            text: model.statusLabel
+                            color: root.statusTextColor(model.status)
+                            opacity: 0.78
+                            font.pixelSize: 11
+                        }
+                    }
+                }
+            }
+        }
+
+        // Empty state
+        Column {
+            anchors.centerIn: parent
+            visible: appController.conversationCount === 0
+            spacing: 9
+            Text { text: "مکعبی برای این روز ثبت نشده است"; color: "#82908d"; font.pixelSize: 20; anchors.horizontalCenter: parent.horizontalCenter }
+            Text { text: "برای ساخت مورد جدید از دکمه + استفاده کنید"; color: "#9aa5a2"; font.pixelSize: 13; anchors.horizontalCenter: parent.horizontalCenter }
+        }
+
+        // Add button
+        Rectangle {
+            width: 72
+            height: 72
+            radius: 36
+            color: "#16877e"
+            anchors.left: parent.left
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: 32
+            anchors.bottomMargin: 32
+            Text { anchors.centerIn: parent; text: "+"; color: "white"; font.pixelSize: 62; font.weight: Font.Light; y: -4 }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: newCubeDialog.open()
+            }
+        }
+    }
+
+    // Right-side icon rail
+    Rectangle {
+        id: sideRail
+        width: 36
+        anchors.top: topBar.bottom
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        color: "#11776f"
+        z: 4
+
+        Rectangle {
+            width: 36; height: 44; color: drawerMode === "calendar" ? "#0d625c" : "transparent"
+            anchors.top: parent.top
+            anchors.topMargin: 5
+            Image { source: "../assets/calendar.svg"; width: 23; height: 23; anchors.centerIn: parent }
+            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: drawerMode = drawerMode === "calendar" ? "" : "calendar" }
+        }
+        Rectangle {
+            width: 36; height: 44; color: drawerMode === "history" ? "#0d625c" : "transparent"
+            anchors.top: parent.top
+            anchors.topMargin: 50
+            Image { source: "../assets/paper.svg"; width: 23; height: 25; anchors.centerIn: parent }
+            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: drawerMode = drawerMode === "history" ? "" : "history" }
+        }
+    }
+
+    // Expandable teal calendar/history panel
+    Rectangle {
+        id: rightDrawer
+        visible: drawerMode !== ""
+        z: 3
+        width: 365
+        anchors.top: topBar.bottom
+        anchors.bottom: parent.bottom
+        anchors.right: sideRail.left
+        color: "#11776f"
+        opacity: 1
+
+        Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+        Column {
+            anchors.fill: parent
+            anchors.margins: 15
+            spacing: 12
+            visible: drawerMode === "calendar"
+
+            Row {
+                width: parent.width
+                height: 36
+                layoutDirection: Qt.RightToLeft
+                Text { text: "تقویم"; color: "white"; font.pixelSize: 20; verticalAlignment: Text.AlignVCenter; Layout.fillWidth: true }
+                Button {
+                    text: "›"
+                    width: 34; height: 32
+                    onClicked: appController.changeMonth(1)
+                    background: Rectangle { color: "#0e675f"; radius: 7 }
+                    contentItem: Text { text: parent.text; color: "white"; font.pixelSize: 21; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                }
+                Text { text: appController.calendarTitle; color: "white"; font.pixelSize: 16; width: 128; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                Button {
+                    text: "‹"
+                    width: 34; height: 32
+                    onClicked: appController.changeMonth(-1)
+                    background: Rectangle { color: "#0e675f"; radius: 7 }
+                    contentItem: Text { text: parent.text; color: "white"; font.pixelSize: 21; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                }
+            }
+
+            Rectangle {
+                width: parent.width
+                height: 312
+                radius: 10
+                color: "#ffffff"
+                Column {
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    spacing: 3
+                    Row {
+                        width: parent.width; height: 28
+                        layoutDirection: Qt.RightToLeft
+                        Repeater {
+                            model: ["ش", "ی", "د", "س", "چ", "پ", "ج"]
+                            delegate: Text { width: parent.width / 7; height: 28; text: modelData; color: "#687774"; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.pixelSize: 12 }
+                        }
+                    }
+                    GridLayout {
+                        width: parent.width
+                        height: 252
+                        columns: 7
+                        rowSpacing: 2
+                        columnSpacing: 2
+                        Repeater {
+                            model: appController.calendarDays
+                            delegate: Rectangle {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                radius: 7
+                                color: modelData.selected ? "#16877e" : (modelData.isToday ? "#e0f1ee" : "transparent")
+                                border.width: modelData.hasItems ? 1 : 0
+                                border.color: "#16877e"
+                                opacity: modelData.inMonth ? 1 : 0.30
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: modelData.day
+                                    color: modelData.selected ? "white" : "#253331"
+                                    font.pixelSize: 12
+                                }
+                                Rectangle {
+                                    width: 4; height: 4; radius: 2
+                                    color: modelData.selected ? "white" : "#16877e"
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    anchors.bottom: parent.bottom
+                                    anchors.bottomMargin: 3
+                                    visible: modelData.hasItems
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: modelData.inMonth
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: appController.selectCalendarDate(modelData.date)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text {
+                text: "روز انتخاب‌شده: " + appController.selectedDateLabel
+                color: "white"
+                font.pixelSize: 13
+                width: parent.width
+                horizontalAlignment: Text.AlignRight
+            }
+
+            Rectangle { width: parent.width; height: 1; color: "#0b5f59" }
+            Rectangle {
+                width: parent.width
+                height: 42
+                radius: 7
+                color: "#0d665f"
+                Row {
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    layoutDirection: Qt.RightToLeft
+                    Text { text: "۱۵ روز گذشته"; color: "white"; font.pixelSize: 15; verticalAlignment: Text.AlignVCenter; Layout.fillWidth: true }
+                    Text { text: "⌄"; color: "white"; font.pixelSize: 22; verticalAlignment: Text.AlignVCenter }
+                }
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: drawerMode = "history" }
+            }
+        }
+
+        Column {
+            anchors.fill: parent
+            anchors.margins: 15
+            spacing: 10
+            visible: drawerMode === "history"
+            Row {
+                width: parent.width; height: 36; layoutDirection: Qt.RightToLeft
+                Text { text: "۱۵ روز گذشته"; color: "white"; font.pixelSize: 20; verticalAlignment: Text.AlignVCenter; Layout.fillWidth: true }
+                Button {
+                    text: "بازگشت"
+                    onClicked: drawerMode = "calendar"
+                    background: Rectangle {
+                        color: "#0e675f"
+                        radius: 7
+                    }
+                    contentItem: Text {
+                        text: parent.text
+                        color: "white"
+                        font.pixelSize: 12
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+            }
+            Rectangle { width: parent.width; height: 1; color: "#0b5f59" }
+            ListView {
+                width: parent.width
+                height: parent.height - 55
+                clip: true
+                spacing: 0
+                model: appController.historyModelProperty
+                delegate: Item {
+                    width: ListView.view.width
+                    height: 62
+                    Column {
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        spacing: 4
+                        Text {
+                            text: model.title
+                            width: parent.width
+                            color: "white"
+                            font.pixelSize: 15
+                            horizontalAlignment: Text.AlignRight
+                            elide: Text.ElideRight
+                        }
+                        Rectangle { width: parent.width; height: 2; color: "#0b5f59" }
+                    }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { appController.openHistoryItem(model.date); drawerMode = "calendar" } }
+                }
+            }
+        }
+    }
+
+    // Dimmed background and chat window
+    Item {
+        id: chatOverlay
+        anchors.fill: parent
+        visible: false
+        z: 10
+
+        Rectangle { anchors.fill: parent; color: "#99000000" }
+
+        Rectangle {
+            id: chatWindow
+            width: Math.min(parent.width - 100, 1180)
+            height: Math.min(parent.height - 150, 625)
+            anchors.centerIn: parent
+            color: "#ffffff"
+            border.width: 4
+            border.color: "#16877e"
+
+            Rectangle {
+                id: chatHeader
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 76
+                color: "#16877e"
+                Text {
+                    text: appController.currentTitle
+                    anchors.right: parent.right
+                    anchors.rightMargin: 28
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: "#082b27"
+                    font.pixelSize: 22
+                }
+                Text {
+                    text: appController.currentStatusLabel
+                    anchors.left: parent.left
+                    anchors.leftMargin: 68
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: "#e1f2ef"
+                    font.pixelSize: 14
+                }
+                Text {
+                    text: "×"
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.top: parent.top
+                    color: "white"
+                    font.pixelSize: 27
+                    visible: false
+                }
+                Button {
+                    text: "×"
+                    width: 42; height: 42
+                    anchors.left: parent.left
+                    anchors.leftMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    onClicked: chatOverlay.visible = false
+                    background: Rectangle { color: "#0f746b"; radius: 21 }
+                    contentItem: Text { text: parent.text; color: "white"; font.pixelSize: 28; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                }
+            }
+
+            Row {
+                anchors.top: chatHeader.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 38
+                visible: appController.currentQuantity !== "" || appController.currentReason !== ""
+                layoutDirection: Qt.RightToLeft
+                spacing: 18
+                Text { visible: appController.currentQuantity !== ""; text: "تعداد: " + appController.currentQuantity; color: "#43716b"; font.pixelSize: 12 }
+                Text { visible: appController.currentSource !== ""; text: "منبع: " + appController.currentSource; color: "#43716b"; font.pixelSize: 12 }
+                Text { visible: appController.currentReason !== ""; text: "علت مخالفت: " + appController.currentReason; color: "#c51e2a"; font.pixelSize: 12; elide: Text.ElideRight }
+            }
+
+            ListView {
+                id: messageList
+                anchors.top: chatHeader.bottom
+                anchors.topMargin: (appController.currentQuantity !== "" || appController.currentReason !== "") ? 38 : 0
+                anchors.bottom: bottomBar.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: 14
+                clip: true
+                spacing: 13
+                model: appController.messageModel
+                onCountChanged: Qt.callLater(function() { positionViewAtEnd() })
+                delegate: Item {
+                    width: ListView.view.width
+                    height: bubble.height + 12
+                    Row {
+                        anchors.fill: parent
+                        layoutDirection: model.isMine ? Qt.RightToLeft : Qt.LeftToRight
+                        Rectangle {
+                            id: bubble
+                            width: Math.min(messageText.implicitWidth + 30, ListView.view.width * 0.65)
+                            height: messageText.implicitHeight + 28
+                            radius: 12
+                            color: model.sender === "سیستم" ? "#edf4f2" : (model.isMine ? "#dff1ed" : "#f1f2f2")
+                            Text {
+                                id: messageText
+                                anchors.fill: parent
+                                anchors.margins: 14
+                                text: model.text
+                                color: "#21302e"
+                                font.pixelSize: 14
+                                wrapMode: Text.WordWrap
+                                horizontalAlignment: Text.AlignRight
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                id: bottomBar
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 88
+                color: "#ffffff"
+                border.color: "#e8eeec"
+                border.width: 1
+
+                Rectangle {
+                    id: decisionButton
+                    width: 74; height: 74; radius: 37
+                    anchors.left: parent.left
+                    anchors.leftMargin: 18
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: appController.currentIsClosed ? "#aeb8b5" : "#16877e"
+                    Text { anchors.centerIn: parent; text: "✓  ×"; color: "white"; font.pixelSize: 23; font.bold: true }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !appController.currentIsClosed
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: approvalDialog.openDialog()
+                    }
+                }
+
+                TextField {
+                    id: messageInput
+                    anchors.left: decisionButton.right
+                    anchors.leftMargin: 18
+                    anchors.right: sendButton.left
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 48
+                    enabled: !appController.currentIsClosed
+                    placeholderText: appController.currentIsClosed ? "این گفت‌وگو نهایی شده است" : "پیام خود را بنویسید..."
+                    horizontalAlignment: Text.AlignRight
+                    font.pixelSize: 14
+                    selectByMouse: true
+                    background: Rectangle { color: "white"; border.width: 3; border.color: "#16877e"; radius: 9 }
+                    onAccepted: sendMessage()
+                }
+
+                Rectangle {
+                    id: sendButton
+                    width: 58; height: 58; radius: 29
+                    anchors.right: parent.right
+                    anchors.rightMargin: 18
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: appController.currentIsClosed ? "#b7c1be" : "#16877e"
+                    Text { anchors.centerIn: parent; text: "➤"; rotation: -45; color: "white"; font.pixelSize: 25 }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !appController.currentIsClosed
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: sendMessage()
+                    }
+                }
+                function sendMessage() {
+                    if (messageInput.text.trim().length > 0) {
+                        appController.sendMessage(messageInput.text)
+                        messageInput.clear()
+                    }
+                }
+            }
+        }
+    }
+
+    // Approval / rejection mini-window
+    Item {
+        id: approvalDialog
+        anchors.fill: parent
+        visible: false
+        z: 30
+        property string choice: "approve"
+
+        function openDialog() {
+            choice = "approve"
+            quantityField.text = appController.currentQuantity
+            sourceField.text = appController.currentSource
+            reasonField.text = appController.currentReason
+            visible = true
+        }
+        Rectangle { anchors.fill: parent; color: "#78000000" }
+        Rectangle {
+            width: 490
+            height: choice === "approve" ? 365 : 325
+            anchors.centerIn: parent
+            color: "#ffffff"
+            radius: 8
+            border.width: 3
+            border.color: "#16877e"
+
+            Row {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 66
+                Rectangle {
+                    width: parent.width / 2; height: parent.height
+                    color: approvalDialog.choice === "approve" ? "#16877e" : "#e3eeeb"
+                    Text { anchors.centerIn: parent; text: "تأیید"; color: approvalDialog.choice === "approve" ? "white" : "#31514c"; font.pixelSize: 20 }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: approvalDialog.choice = "approve" }
+                }
+                Rectangle {
+                    width: 2; height: parent.height; color: "#225f59"
+                }
+                Rectangle {
+                    width: parent.width / 2 - 2; height: parent.height
+                    color: approvalDialog.choice === "reject" ? "#ed1c2b" : "#f5e4e5"
+                    Text { anchors.centerIn: parent; text: "مخالفت"; color: approvalDialog.choice === "reject" ? "white" : "#96323a"; font.pixelSize: 20 }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: approvalDialog.choice = "reject" }
+                }
+            }
+
+            Column {
+                anchors.top: parent.top
+                anchors.topMargin: 90
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: 28
+                spacing: 13
+                visible: approvalDialog.choice === "approve"
+                Text { text: appController.currentStatus === "approved1" ? "ثبت تأیید نهایی" : "اطلاعات تأیید"; color: "#28534d"; font.pixelSize: 14; width: parent.width; horizontalAlignment: Text.AlignRight }
+                TextField { id: quantityField; width: parent.width; height: 43; placeholderText: "تعداد"; horizontalAlignment: Text.AlignRight; background: Rectangle { radius: 7; border.width: 1; border.color: "#9bbdb8"; color: "white" } }
+                TextField { id: sourceField; width: parent.width; height: 43; placeholderText: "منبع / فروشگاه"; horizontalAlignment: Text.AlignRight; background: Rectangle { radius: 7; border.width: 1; border.color: "#9bbdb8"; color: "white" } }
+            }
+            Column {
+                anchors.top: parent.top
+                anchors.topMargin: 105
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: 28
+                spacing: 10
+                visible: approvalDialog.choice === "reject"
+                Text { text: "علت مخالفت"; color: "#a51d28"; font.pixelSize: 15; width: parent.width; horizontalAlignment: Text.AlignRight }
+                TextArea {
+                    id: reasonField
+                    width: parent.width
+                    height: 105
+                    placeholderText: "علت مخالفت را بنویسید..."
+                    horizontalAlignment: Text.AlignRight
+                    wrapMode: TextArea.Wrap
+                    background: Rectangle { radius: 7; border.width: 1; border.color: "#d6a4a8"; color: "white" }
+                }
+            }
+
+            Row {
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 17
+                anchors.right: parent.right
+                anchors.rightMargin: 24
+                spacing: 10
+                Button {
+                    text: "ثبت"
+                    width: 100; height: 38
+                    onClicked: {
+                        if (approvalDialog.choice === "approve" && (quantityField.text.trim().length === 0 || sourceField.text.trim().length === 0)) {
+                            noticeText = "لطفاً تعداد و منبع را وارد کنید."
+                            noticeTimer.restart()
+                        } else if (approvalDialog.choice === "reject" && reasonField.text.trim().length === 0) {
+                            noticeText = "لطفاً علت مخالفت را وارد کنید."
+                            noticeTimer.restart()
+                        } else {
+                            appController.submitDecision(approvalDialog.choice === "approve", quantityField.text, sourceField.text, reasonField.text)
+                            approvalDialog.visible = false
+                        }
+                    }
+                    background: Rectangle { radius: 7; color: approvalDialog.choice === "approve" ? "#16877e" : "#ed1c2b" }
+                    contentItem: Text { text: parent.text; color: "white"; font.pixelSize: 14; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                }
+                Button {
+                    text: "انصراف"
+                    width: 90; height: 38
+                    onClicked: approvalDialog.visible = false
+                    background: Rectangle { radius: 7; color: "#e8eeec" }
+                    contentItem: Text { text: parent.text; color: "#31514c"; font.pixelSize: 14; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                }
+            }
+        }
+    }
+
+    // New cube dialog
+    Dialog {
+        id: newCubeDialog
+        modal: true
+        x: (root.width - width) / 2
+        y: (root.height - height) / 2
+        width: 390
+        title: "ساخت مکعب جدید"
+        standardButtons: Dialog.NoButton
+        background: Rectangle { color: "white"; radius: 9; border.width: 2; border.color: "#16877e" }
+        contentItem: Item {
+            implicitWidth: 350
+            implicitHeight: 150
+            Column {
+                anchors.fill: parent
+                anchors.margins: 18
+                spacing: 14
+                Text { text: "نام کالا / مکعب"; color: "#31514c"; font.pixelSize: 14; width: parent.width; horizontalAlignment: Text.AlignRight }
+                TextField { id: newCubeName; width: parent.width; placeholderText: "نام را وارد کنید"; horizontalAlignment: Text.AlignRight; onAccepted: root.createCube() }
+                Row {
+                    spacing: 10
+                    anchors.right: parent.right
+                    Button {
+                        text: "ایجاد"
+                        onClicked: root.createCube()
+                        background: Rectangle {
+                            color: "#16877e"
+                            radius: 7
+                        }
+                        contentItem: Text {
+                            text: parent.text
+                            color: "white"
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                    }
+                    Button { text: "انصراف"; onClicked: newCubeDialog.close() }
+                }
+            }
+        }
+    }
+
+    // Small toast / notification
+    Rectangle {
+        id: notice
+        visible: noticeText.length > 0
+        z: 50
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 24
+        width: Math.min(parent.width - 40, noticeLabel.implicitWidth + 42)
+        height: 44
+        radius: 9
+        color: "#244c47"
+        Text { id: noticeLabel; anchors.centerIn: parent; text: noticeText; color: "white"; font.pixelSize: 13 }
+        Timer { id: noticeTimer; interval: 2600; onTriggered: noticeText = "" }
+    }
+
+    Connections {
+        target: appController
+        function onNotification(message) {
+            noticeText = message
+            noticeTimer.restart()
+        }
+    }
+}
