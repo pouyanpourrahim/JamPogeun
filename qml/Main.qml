@@ -10,7 +10,7 @@ ApplicationWindow {
     height: 940
     minimumWidth: 1080
     minimumHeight: 700
-    title: "JamPogeun | نسخه ۰٫۶ | سامانه پیگیری و هماهنگی کالا"
+    title: "JamPogeun | نسخه " + APP_VERSION + " | سامانه پیگیری و هماهنگی کالا"
     color: "#f3f6f5"
     font.family: "Segoe UI"
     font.pixelSize: 15
@@ -37,10 +37,11 @@ ApplicationWindow {
             noticeTimer.restart()
             return
         }
-        appController.createConversation(newCubeName.text)
-        newCubeName.clear()
-        newCubeDialog.close()
-        chatOverlay.visible = true
+        if (appController.createConversation(newCubeName.text)) {
+            newCubeName.clear()
+            newCubeDialog.close()
+            chatOverlay.visible = true
+        }
     }
 
     Rectangle {
@@ -64,7 +65,7 @@ ApplicationWindow {
                 font.weight: Font.DemiBold
             }
             Text {
-                text: "سامانه پیگیری و هماهنگی کالا · نسخه ۰٫۶"
+                text: "سامانه پیگیری و هماهنگی کالا · نسخه " + APP_VERSION
                 color: "#c9e2de"
                 font.pixelSize: 10
             }
@@ -183,8 +184,9 @@ ApplicationWindow {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            appController.openConversation(model.id)
-                            chatOverlay.visible = true
+                            if (appController.openConversation(model.id)) {
+                                chatOverlay.visible = true
+                            }
                         }
                     }
                     Column {
@@ -519,8 +521,9 @@ ApplicationWindow {
                     anchors.right: parent.right
                     anchors.rightMargin: 28
                     anchors.verticalCenter: parent.verticalCenter
-                    color: "#082b27"
+                    color: "#ffffff"
                     font.pixelSize: 22
+                    font.weight: Font.DemiBold
                 }
                 Text {
                     text: appController.currentStatusLabel
@@ -656,8 +659,12 @@ ApplicationWindow {
                     placeholderText: appController.currentIsClosed ? "این گفت‌وگو نهایی شده است" : "پیام خود را بنویسید..."
                     horizontalAlignment: Text.AlignRight
                     font.pixelSize: 14
+                    color: "#172b27"
+                    selectionColor: "#16877e"
+                    selectedTextColor: "#ffffff"
+                    placeholderTextColor: "#84928f"
                     selectByMouse: true
-                    background: Rectangle { color: "white"; border.width: 3; border.color: "#16877e"; radius: 9 }
+                    background: Rectangle { color: "white"; border.width: 2; border.color: "#16877e"; radius: 9 }
                     onAccepted: sendMessage()
                 }
 
@@ -678,8 +685,9 @@ ApplicationWindow {
                 }
                 function sendMessage() {
                     if (messageInput.text.trim().length > 0) {
-                        appController.sendMessage(messageInput.text)
-                        messageInput.clear()
+                        if (appController.sendMessage(messageInput.text)) {
+                            messageInput.clear()
+                        }
                     }
                 }
             }
@@ -700,6 +708,11 @@ ApplicationWindow {
             sourceField.text = appController.currentSource
             reasonField.text = appController.currentReason
             visible = true
+            if (choice === "approve") {
+                quantityField.forceActiveFocus()
+            } else {
+                reasonField.forceActiveFocus()
+            }
         }
         Rectangle { anchors.fill: parent; color: "#78000000" }
         Rectangle {
@@ -742,8 +755,32 @@ ApplicationWindow {
                 spacing: 13
                 visible: approvalDialog.choice === "approve"
                 Text { text: appController.currentStatus === "approved1" ? "ثبت تأیید نهایی" : "اطلاعات تأیید"; color: "#28534d"; font.pixelSize: 14; width: parent.width; horizontalAlignment: Text.AlignRight }
-                TextField { id: quantityField; width: parent.width; height: 43; placeholderText: "تعداد"; horizontalAlignment: Text.AlignRight; background: Rectangle { radius: 7; border.width: 1; border.color: "#9bbdb8"; color: "white" } }
-                TextField { id: sourceField; width: parent.width; height: 43; placeholderText: "منبع / فروشگاه"; horizontalAlignment: Text.AlignRight; background: Rectangle { radius: 7; border.width: 1; border.color: "#9bbdb8"; color: "white" } }
+                TextField {
+                    id: quantityField
+                    width: parent.width
+                    height: 43
+                    placeholderText: "تعداد"
+                    placeholderTextColor: "#84928f"
+                    color: "#172b27"
+                    selectionColor: "#16877e"
+                    selectedTextColor: "#ffffff"
+                    horizontalAlignment: Text.AlignRight
+                    selectByMouse: true
+                    background: Rectangle { radius: 7; border.width: 1; border.color: quantityField.activeFocus ? "#16877e" : "#9bbdb8"; color: "#ffffff" }
+                }
+                TextField {
+                    id: sourceField
+                    width: parent.width
+                    height: 43
+                    placeholderText: "منبع / فروشگاه"
+                    placeholderTextColor: "#84928f"
+                    color: "#172b27"
+                    selectionColor: "#16877e"
+                    selectedTextColor: "#ffffff"
+                    horizontalAlignment: Text.AlignRight
+                    selectByMouse: true
+                    background: Rectangle { radius: 7; border.width: 1; border.color: sourceField.activeFocus ? "#16877e" : "#9bbdb8"; color: "#ffffff" }
+                }
             }
             Column {
                 anchors.top: parent.top
@@ -759,9 +796,14 @@ ApplicationWindow {
                     width: parent.width
                     height: 105
                     placeholderText: "علت مخالفت را بنویسید..."
+                    placeholderTextColor: "#9b8587"
+                    color: "#172b27"
+                    selectionColor: "#ed1c2b"
+                    selectedTextColor: "#ffffff"
                     horizontalAlignment: Text.AlignRight
                     wrapMode: TextArea.Wrap
-                    background: Rectangle { radius: 7; border.width: 1; border.color: "#d6a4a8"; color: "white" }
+                    selectByMouse: true
+                    background: Rectangle { radius: 7; border.width: 1; border.color: reasonField.activeFocus ? "#ed1c2b" : "#d6a4a8"; color: "#ffffff" }
                 }
             }
 
@@ -782,8 +824,9 @@ ApplicationWindow {
                             noticeText = "لطفاً علت مخالفت را وارد کنید."
                             noticeTimer.restart()
                         } else {
-                            appController.submitDecision(approvalDialog.choice === "approve", quantityField.text, sourceField.text, reasonField.text)
-                            approvalDialog.visible = false
+                            if (appController.submitDecision(approvalDialog.choice === "approve", quantityField.text, sourceField.text, reasonField.text)) {
+                                approvalDialog.visible = false
+                            }
                         }
                     }
                     background: Rectangle { radius: 7; color: approvalDialog.choice === "approve" ? "#16877e" : "#ed1c2b" }
@@ -818,7 +861,20 @@ ApplicationWindow {
                 anchors.margins: 18
                 spacing: 14
                 Text { text: "نام کالا / مکعب"; color: "#31514c"; font.pixelSize: 14; width: parent.width; horizontalAlignment: Text.AlignRight }
-                TextField { id: newCubeName; width: parent.width; placeholderText: "نام را وارد کنید"; horizontalAlignment: Text.AlignRight; onAccepted: root.createCube() }
+                TextField {
+                    id: newCubeName
+                    width: parent.width
+                    height: 44
+                    placeholderText: "نام را وارد کنید"
+                    placeholderTextColor: "#84928f"
+                    color: "#172b27"
+                    selectionColor: "#16877e"
+                    selectedTextColor: "#ffffff"
+                    horizontalAlignment: Text.AlignRight
+                    selectByMouse: true
+                    background: Rectangle { radius: 7; border.width: 1; border.color: newCubeName.activeFocus ? "#16877e" : "#cadbd6"; color: "#ffffff" }
+                    onAccepted: root.createCube()
+                }
                 Row {
                     spacing: 10
                     anchors.right: parent.right

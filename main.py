@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import sqlite3
 import sys
 from datetime import date, datetime, timedelta
@@ -9,6 +8,7 @@ from typing import Any
 
 from PySide6.QtCore import (
     QAbstractListModel,
+    QByteArray,
     QModelIndex,
     QObject,
     Property,
@@ -26,6 +26,8 @@ from PySide6.QtCore import QStandardPaths, QSettings
 # Persian/Jalali date helpers (standard-library only)
 # ---------------------------------------------------------------------------
 PERSIAN_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+APP_VERSION = "1.0"
+
 PERSIAN_MONTHS = [
     "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
     "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند",
@@ -126,7 +128,7 @@ class Repository:
         self.conn = sqlite3.connect(str(db_path))
         self.conn.row_factory = sqlite3.Row
         self._create_schema()
-        self._seed_if_empty()
+        self._run_one_time_migrations()
 
     def _create_schema(self) -> None:
         self.conn.executescript(
@@ -152,6 +154,10 @@ class Repository:
                 created_at TEXT NOT NULL,
                 FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
             );
+            CREATE TABLE IF NOT EXISTS app_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
             """
         )
         # Upgrade databases created by earlier prototypes without losing user data.
@@ -167,37 +173,33 @@ class Repository:
         self.conn.execute("UPDATE conversations SET updated_by='کاربر قبلی' WHERE updated_by=''")
         self.conn.commit()
 
-    def _seed_if_empty(self) -> None:
-        count = self.conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0]
-        if count:
+    def _run_one_time_migrations(self) -> None:
+        """Run legacy cleanup once, never against cubes created in later sessions."""
+        migration_key = "legacy_demo_cubes_removed_v1"
+        migrated = self.conn.execute(
+            "SELECT value FROM app_meta WHERE key=?", (migration_key,)
+        ).fetchone()
+        if migrated and migrated[0] == "1":
             return
-        today = system_local_date()
-        samples = [
-            ("کاغذ A4", "pending", "", "", "", 0),
-            ("کارتریج چاپگر", "rejected", "", "", "موجودی فروشگاه کافی نیست", 1),
-            ("تونر مشکی", "approved1", "۱۲ عدد", "فروشگاه مرکزی", "", 2),
-            ("دفتر ۱۰۰ برگ", "approved2", "۳۰ عدد", "انبار شماره ۲", "", 4),
-        ]
-        for title, status, quantity, source, reason, days_ago in samples:
-            stamp = datetime.combine(today - timedelta(days=days_ago), system_local_now().time()).isoformat(timespec="seconds")
-            cur = self.conn.execute(
-                "INSERT INTO conversations(title,status,quantity,source,reason,created_at,updated_at,created_by,updated_by) VALUES(?,?,?,?,?,?,?,?,?)",
-                (title, status, quantity, source, reason, stamp, stamp, "کاربر نمونه", "کاربر نمونه"),
+
+        sample_titles = (
+            "کاغذ A4",
+            "کارتریج چاپگر",
+            "تونر مشکی",
+            "دفتر ۱۰۰ برگ",
+        )
+        placeholders = ",".join("?" for _ in sample_titles)
+        with self.conn:
+            # This exact legacy signature is removed once only. Later records,
+            # even if they reuse these titles or usernames, are preserved.
+            self.conn.execute(
+                f"DELETE FROM conversations WHERE created_by=? AND title IN ({placeholders})",
+                ("کاربر نمونه", *sample_titles),
             )
-            cid = cur.lastrowid
-            if title == "کاغذ A4":
-                self.add_message(cid, "همکار", "لطفاً تعداد موردنیاز را بررسی کنید.", stamp, commit=False)
-                self.add_message(cid, "کاربر نمونه", "در حال بررسی است.", stamp, commit=False)
-            elif title == "کارتریج چاپگر":
-                self.add_message(cid, "همکار", "برای این کالا درخواست ثبت شده است.", stamp, commit=False)
-                self.add_message(cid, "کاربر نمونه", "فعلاً امکان تأمین آن وجود ندارد.", stamp, commit=False)
-            elif title == "تونر مشکی":
-                self.add_message(cid, "همکار", "برای سفارش تونر اقدام شود.", stamp, commit=False)
-                self.add_message(cid, "کاربر نمونه", "تأیید مرحله اول ثبت شد.", stamp, commit=False)
-            else:
-                self.add_message(cid, "همکار", "درخواست نهایی شده است.", stamp, commit=False)
-                self.add_message(cid, "کاربر نمونه", "تأیید مرحله دوم ثبت شد.", stamp, commit=False)
-        self.conn.commit()
+            self.conn.execute(
+                "INSERT OR REPLACE INTO app_meta(key,value) VALUES(?, '1')",
+                (migration_key,),
+            )
 
     def add_message(self, cid: int, sender: str, text: str, stamp: str | None = None, commit: bool = True) -> None:
         stamp = stamp or system_local_now().isoformat(timespec="seconds")
@@ -232,14 +234,83 @@ class Repository:
 
     def create_conversation(self, title: str, actor: str) -> int:
         now = system_local_now().isoformat(timespec="seconds")
-        cur = self.conn.execute(
-            "INSERT INTO conversations(title,status,created_at,updated_at,created_by,updated_by) VALUES(?,?,?,?,?,?)",
-            (title, "pending", now, now, actor, actor),
-        )
-        conversation_id = int(cur.lastrowid)
-        self.add_message(conversation_id, actor, "این مکعب ایجاد شد و در انتظار بررسی قرار گرفت.", now, commit=False)
-        self.conn.commit()
+        with self.conn:
+            cur = self.conn.execute(
+                "INSERT INTO conversations(title,status,created_at,updated_at,created_by,updated_by) VALUES(?,?,?,?,?,?)",
+                (title, "pending", now, now, actor, actor),
+            )
+            conversation_id = int(cur.lastrowid)
+            self.add_message(
+                conversation_id, actor,
+                "این مکعب ایجاد شد و در انتظار بررسی قرار گرفت.",
+                now, commit=False,
+            )
         return conversation_id
+
+    def send_message(self, cid: int, sender: str, text: str) -> bool:
+        """Insert a message and update conversation state in one transaction."""
+        now = system_local_now().isoformat(timespec="seconds")
+        with self.conn:
+            row = self.conn.execute(
+                "SELECT status FROM conversations WHERE id=?", (cid,)
+            ).fetchone()
+            if row is None or row["status"] == "approved2":
+                return False
+            next_status = row["status"]
+            if next_status in ("approved1", "rejected"):
+                next_status = "pending"
+            self.conn.execute(
+                "UPDATE conversations SET status=?, updated_at=?, updated_by=? WHERE id=?",
+                (next_status, now, sender, cid),
+            )
+            self.conn.execute(
+                "INSERT INTO messages(conversation_id,sender,text,created_at) VALUES(?,?,?,?)",
+                (cid, sender, text, now),
+            )
+        return True
+
+    def save_decision(
+        self, cid: int, actor: str, approve: bool,
+        quantity: str = "", source: str = "", reason: str = "",
+    ) -> bool:
+        """Save a decision and its audit message atomically."""
+        now = system_local_now().isoformat(timespec="seconds")
+        with self.conn:
+            row = self.conn.execute(
+                "SELECT status FROM conversations WHERE id=?", (cid,)
+            ).fetchone()
+            if row is None or row["status"] == "approved2":
+                return False
+
+            if approve:
+                next_status = "approved2" if row["status"] == "approved1" else "approved1"
+                self.conn.execute(
+                    "UPDATE conversations SET status=?, quantity=?, source=?, reason='', updated_at=?, updated_by=? WHERE id=?",
+                    (next_status, quantity, source, now, actor, cid),
+                )
+                message = (
+                    f"{STATUS_LABELS[next_status]} ثبت شد. "
+                    f"تعداد: {quantity} | منبع: {source}"
+                )
+            else:
+                next_status = "rejected"
+                self.conn.execute(
+                    "UPDATE conversations SET status=?, reason=?, updated_at=?, updated_by=? WHERE id=?",
+                    (next_status, reason, now, actor, cid),
+                )
+                message = f"مخالفت ثبت شد: {reason}"
+
+            self.conn.execute(
+                "INSERT INTO messages(conversation_id,sender,text,created_at) VALUES(?,?,?,?)",
+                (cid, actor, message, now),
+            )
+        return True
+
+    def close(self) -> None:
+        try:
+            self.conn.close()
+        except sqlite3.Error:
+            pass
 
     def update_conversation(self, cid: int, **fields: str) -> None:
         allowed = {"status", "quantity", "source", "reason", "updated_at", "created_by", "updated_by"}
@@ -247,11 +318,11 @@ class Repository:
         if not fields:
             return
         assignments = ", ".join(f"{key}=?" for key in fields)
-        self.conn.execute(
-            f"UPDATE conversations SET {assignments} WHERE id=?",
-            (*fields.values(), cid),
-        )
-        self.conn.commit()
+        with self.conn:
+            self.conn.execute(
+                f"UPDATE conversations SET {assignments} WHERE id=?",
+                (*fields.values(), cid),
+            )
 
     def history(self, days: int = 15) -> list[dict[str, str]]:
         since = (system_local_date() - timedelta(days=days - 1)).isoformat()
@@ -274,9 +345,15 @@ class Repository:
 class DictListModel(QAbstractListModel):
     def __init__(self, role_names: dict[str, bytes], parent: QObject | None = None):
         super().__init__(parent)
-        self._role_names = role_names
         self._rows: list[dict[str, Any]] = []
-        self._roles = {int(Qt.ItemDataRole.UserRole) + i + 1: name for i, name in enumerate(role_names)}
+        # QAbstractItemModel.roleNames() must return role IDs mapped to
+        # QByteArray names. The previous implementation iterated the dict
+        # keys as plain str, then called .decode() on str in data(); every
+        # model lookup therefore failed and QML received empty role values.
+        self._roles = {
+            int(Qt.ItemDataRole.UserRole) + i + 1: QByteArray(role_name.encode("utf-8"))
+            for i, role_name in enumerate(role_names.keys())
+        }
 
     def roleNames(self):  # noqa: N802 - Qt API
         return self._roles
@@ -287,8 +364,11 @@ class DictListModel(QAbstractListModel):
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):  # noqa: N802 - Qt API
         if not index.isValid() or index.row() < 0 or index.row() >= len(self._rows):
             return None
-        key = self._roles.get(int(role))
-        return self._rows[index.row()].get(key.decode("utf-8")) if key else None
+        role_name = self._roles.get(int(role))
+        if role_name is None:
+            return None
+        key = bytes(role_name).decode("utf-8")
+        return self._rows[index.row()].get(key)
 
     def set_rows(self, rows: list[dict[str, Any]]) -> None:
         self.beginResetModel()
@@ -509,15 +589,15 @@ class AppController(QObject):
     def filterLabel(self):
         return jalali_string(self._selected_date) if self._selected_date else ""
 
-    @Slot(str)
-    def login(self, username: str):
+    @Slot(str, result=bool)
+    def login(self, username: str) -> bool:
         username = " ".join((username or "").strip().split())
         if not username:
             self.notification.emit("برای ورود، نام کاربری را وارد کنید.")
-            return
+            return False
         if len(username) > 32:
             self.notification.emit("نام کاربری نباید بیشتر از ۳۲ نویسه باشد.")
-            return
+            return False
         self._username = username
         self._last_username = username
         self._settings.setValue("last_username", username)
@@ -526,6 +606,7 @@ class AppController(QObject):
         self.dataChanged.emit()
         self.currentConversationChanged.emit()
         self.notification.emit(f"خوش آمدید، {username}.")
+        return True
 
     @Slot()
     def logout(self):
@@ -536,25 +617,31 @@ class AppController(QObject):
         self.currentConversationChanged.emit()
         self.dataChanged.emit()
 
-    @Slot(int)
-    def openConversation(self, conversation_id: int):
+    @Slot(int, result=bool)
+    def openConversation(self, conversation_id: int) -> bool:
         item = self.repo.get_conversation(int(conversation_id))
         if not item:
-            return
+            return False
         self._current_id = int(conversation_id)
         self._refresh_messages()
         self.currentConversationChanged.emit()
+        return True
 
-    @Slot(str)
-    def createConversation(self, title: str):
+    @Slot(str, result=bool)
+    def createConversation(self, title: str) -> bool:
         title = (title or "").strip()
         if not title:
             self.notification.emit("نام مکعب را وارد کنید.")
-            return
+            return False
         if not self._logged_in:
             self.notification.emit("ابتدا وارد برنامه شوید.")
-            return
-        cid = self.repo.create_conversation(title, self._username)
+            return False
+        try:
+            cid = self.repo.create_conversation(title, self._username)
+        except sqlite3.Error as exc:
+            print(f"Database error while creating cube: {exc}", file=sys.stderr)
+            self.notification.emit("ساخت مکعب انجام نشد؛ خطای ذخیره‌سازی رخ داد.")
+            return False
         today = system_local_date()
         today_iso = today.isoformat()
         self._selected_date = today_iso
@@ -564,73 +651,80 @@ class AppController(QObject):
         self._refresh_all()
         self.currentConversationChanged.emit()
         self.notification.emit("مکعب جدید ساخته شد.")
+        return True
 
-    @Slot(str)
-    def sendMessage(self, text: str):
+    @Slot(str, result=bool)
+    def sendMessage(self, text: str) -> bool:
         text = (text or "").strip()
         if not self._logged_in:
             self.notification.emit("ابتدا وارد برنامه شوید.")
-            return
+            return False
         item = self._current()
         if not item or not text:
-            return
+            return False
         if item["status"] == "approved2":
             self.notification.emit("این گفت‌وگو با تأیید مرحله دوم بسته شده است.")
-            return
-        self.repo.add_message(self._current_id, self._username, text)
-        now = system_local_now().isoformat(timespec="seconds")
-        updates = {"updated_at": now, "updated_by": self._username}
-        if item["status"] in ("approved1", "rejected"):
-            updates["status"] = "pending"
-            # Keep quantity and source as defaults after reopening.
-        self.repo.update_conversation(self._current_id, **updates)
+            return False
+        try:
+            saved = self.repo.send_message(self._current_id, self._username, text)
+        except sqlite3.Error as exc:
+            print(f"Database error while sending message: {exc}", file=sys.stderr)
+            self.notification.emit("پیام ذخیره نشد؛ خطای ذخیره‌سازی رخ داد.")
+            return False
+        if not saved:
+            self.notification.emit("ارسال پیام انجام نشد.")
+            return False
         self._refresh_all()
         self.currentConversationChanged.emit()
+        return True
 
-    @Slot(bool, str, str, str)
-    def submitDecision(self, approve: bool, quantity: str, source: str, reason: str):
+    @Slot(bool, str, str, str, result=bool)
+    def submitDecision(self, approve: bool, quantity: str, source: str, reason: str) -> bool:
         if not self._logged_in:
             self.notification.emit("ابتدا وارد برنامه شوید.")
-            return
+            return False
         item = self._current()
         if not item:
-            return
+            self.notification.emit("گفت‌وگویی برای ثبت تصمیم انتخاب نشده است.")
+            return False
         if item["status"] == "approved2":
             self.notification.emit("این گفت‌وگو نهایی شده است.")
-            return
-        now = system_local_now().isoformat(timespec="seconds")
-        if approve:
-            quantity = (quantity or "").strip()
-            source = (source or "").strip()
-            if not quantity or not source:
-                self.notification.emit("لطفاً تعداد و منبع را وارد کنید.")
-                return
-            next_status = "approved2" if item["status"] == "approved1" else "approved1"
-            self.repo.update_conversation(
-                self._current_id, status=next_status, quantity=quantity,
-                source=source, reason="", updated_at=now, updated_by=self._username,
+            return False
+
+        quantity = (quantity or "").strip()
+        source = (source or "").strip()
+        reason = (reason or "").strip()
+        if approve and (not quantity or not source):
+            self.notification.emit("لطفاً تعداد و منبع را وارد کنید.")
+            return False
+        if not approve and not reason:
+            self.notification.emit("لطفاً علت مخالفت را وارد کنید.")
+            return False
+
+        try:
+            saved = self.repo.save_decision(
+                self._current_id, self._username, approve, quantity, source, reason
             )
-            label = STATUS_LABELS[next_status]
-            self.repo.add_message(self._current_id, self._username, f"{label} ثبت شد. تعداد: {quantity} | منبع: {source}")
-            self.notification.emit(f"{label} ثبت شد.")
-        else:
-            reason = (reason or "").strip()
-            if not reason:
-                self.notification.emit("لطفاً علت مخالفت را وارد کنید.")
-                return
-            self.repo.update_conversation(
-                self._current_id, status="rejected", reason=reason, updated_at=now, updated_by=self._username,
-            )
-            self.repo.add_message(self._current_id, self._username, f"مخالفت ثبت شد: {reason}")
-            self.notification.emit("مخالفت ثبت شد.")
+        except sqlite3.Error as exc:
+            print(f"Database error while saving decision: {exc}", file=sys.stderr)
+            self.notification.emit("تصمیم ذخیره نشد؛ خطای ذخیره‌سازی رخ داد.")
+            return False
+        if not saved:
+            self.notification.emit("ثبت تصمیم انجام نشد؛ ممکن است گفت‌وگو بسته شده باشد.")
+            return False
+
+        updated = self._current()
+        label = STATUS_LABELS.get(updated["status"], "تصمیم") if updated else "تصمیم"
         self._refresh_all()
         self.currentConversationChanged.emit()
+        self.notification.emit(f"{label} ثبت شد.")
+        return True
 
     @Slot(str)
     def selectCalendarDate(self, iso_date: str):
         try:
             date.fromisoformat(iso_date)
-        except ValueError:
+        except (TypeError, ValueError):
             return
         self._selected_calendar_date = iso_date
         self._selected_date = iso_date
@@ -668,13 +762,17 @@ def main() -> int:
     data_dir = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))
     repo = Repository(data_dir / "jampogeun.sqlite3")
     controller = AppController(repo)
+    app.aboutToQuit.connect(repo.close)
 
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("appController", controller)
     qml_path = Path(__file__).resolve().parent / "qml" / "Main.qml"
-    print(f"JamPogeun v0.7 | Loading QML: {qml_path}", flush=True)
+    engine.rootContext().setContextProperty("APP_VERSION", APP_VERSION)
+    print(f"JamPogeun v{APP_VERSION} | Loading QML: {qml_path}", flush=True)
     engine.load(QUrl.fromLocalFile(str(qml_path)))
     if not engine.rootObjects():
+        repo.close()
+        print("JamPogeun: QML failed to load; see the error messages above.", file=sys.stderr)
         return 1
     return app.exec()
 
