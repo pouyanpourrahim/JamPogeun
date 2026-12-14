@@ -26,7 +26,7 @@ from PySide6.QtCore import QStandardPaths, QSettings
 # Persian/Jalali date helpers (standard-library only)
 # ---------------------------------------------------------------------------
 PERSIAN_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
-APP_VERSION = "1.0"
+APP_VERSION = "1.1"
 
 PERSIAN_MONTHS = [
     "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
@@ -174,14 +174,17 @@ class Repository:
         self.conn.commit()
 
     def _run_one_time_migrations(self) -> None:
-        """Run legacy cleanup once, never against cubes created in later sessions."""
-        migration_key = "legacy_demo_cubes_removed_v1"
+        """Remove only the four demo conversations seeded by early prototypes."""
+        migration_key = "assistant_demo_history_cleared_v1"
         migrated = self.conn.execute(
             "SELECT value FROM app_meta WHERE key=?", (migration_key,)
         ).fetchone()
         if migrated and migrated[0] == "1":
             return
 
+        # Versions 0.5–0.7 inserted these four examples automatically under
+        # the dedicated demo identity. Real user-created conversations are
+        # not touched, even if they happen to reuse one of these titles.
         sample_titles = (
             "کاغذ A4",
             "کارتریج چاپگر",
@@ -190,12 +193,24 @@ class Repository:
         )
         placeholders = ",".join("?" for _ in sample_titles)
         with self.conn:
-            # This exact legacy signature is removed once only. Later records,
-            # even if they reuse these titles or usernames, are preserved.
-            self.conn.execute(
-                f"DELETE FROM conversations WHERE created_by=? AND title IN ({placeholders})",
-                ("کاربر نمونه", *sample_titles),
-            )
+            seeded_ids = [
+                row[0] for row in self.conn.execute(
+                    f"SELECT id FROM conversations WHERE created_by=? AND title IN ({placeholders})",
+                    ("کاربر نمونه", *sample_titles),
+                ).fetchall()
+            ]
+            if seeded_ids:
+                id_placeholders = ",".join("?" for _ in seeded_ids)
+                # Delete child rows explicitly as well, for older databases
+                # whose messages table may not have had an ON DELETE CASCADE.
+                self.conn.execute(
+                    f"DELETE FROM messages WHERE conversation_id IN ({id_placeholders})",
+                    seeded_ids,
+                )
+                self.conn.execute(
+                    f"DELETE FROM conversations WHERE id IN ({id_placeholders})",
+                    seeded_ids,
+                )
             self.conn.execute(
                 "INSERT OR REPLACE INTO app_meta(key,value) VALUES(?, '1')",
                 (migration_key,),
@@ -216,6 +231,32 @@ class Repository:
         for row in rows:
             item = dict(row)
             item["activity_date"] = item["updated_at"][:10]
+            item["message_count"] = self.conn.execute(
+                "SELECT COUNT(*) FROM messages WHERE conversation_id=?", (item["id"],)
+            ).fetchone()[0]
+            result.append(item)
+        return result
+
+    def conversations_for_date(self, iso_date: str) -> list[dict[str, Any]]:
+        """Return cubes with creation, update, or message activity on a date."""
+        rows = self.conn.execute(
+            """
+            SELECT c.*
+            FROM conversations AS c
+            WHERE substr(c.created_at,1,10)=?
+               OR substr(c.updated_at,1,10)=?
+               OR EXISTS (
+                    SELECT 1 FROM messages AS m
+                    WHERE m.conversation_id=c.id AND substr(m.created_at,1,10)=?
+               )
+            ORDER BY c.updated_at DESC, c.id DESC
+            """,
+            (iso_date, iso_date, iso_date),
+        ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["activity_date"] = iso_date
             item["message_count"] = self.conn.execute(
                 "SELECT COUNT(*) FROM messages WHERE conversation_id=?", (item["id"],)
             ).fetchone()[0]
@@ -313,7 +354,7 @@ class Repository:
             pass
 
     def update_conversation(self, cid: int, **fields: str) -> None:
-        allowed = {"status", "quantity", "source", "reason", "updated_at", "created_by", "updated_by"}
+        allowed = {"status", "quantity", "source", "reason", "created_at", "updated_at", "created_by", "updated_by"}
         fields = {key: value for key, value in fields.items() if key in allowed}
         if not fields:
             return
@@ -324,19 +365,81 @@ class Repository:
                 (*fields.values(), cid),
             )
 
-    def history(self, days: int = 15) -> list[dict[str, str]]:
-        since = (system_local_date() - timedelta(days=days - 1)).isoformat()
+    def history(self, days: int = 14) -> list[dict[str, str]]:
+        """Return a chronological two-week timeline, including empty dates."""
+        days = max(1, int(days))
+        end_day = system_local_date()
+        start_day = end_day - timedelta(days=days - 1)
+        activity: dict[str, dict[int, str]] = {}
+
         rows = self.conn.execute(
-            "SELECT title, updated_at FROM conversations WHERE substr(updated_at,1,10)>=? ORDER BY updated_at DESC",
-            (since,),
+            """
+            SELECT c.id, c.title, c.created_at, c.updated_at, m.created_at AS message_at
+            FROM conversations AS c
+            LEFT JOIN messages AS m ON m.conversation_id = c.id
+            ORDER BY c.id ASC, m.id ASC
+            """
         ).fetchall()
-        return [
-            {"title": row["title"], "date": row["updated_at"][:10], "dateLabel": jalali_string(row["updated_at"][:10])}
-            for row in rows
-        ]
+
+        for row in rows:
+            stamps = (row["created_at"], row["updated_at"], row["message_at"])
+            for stamp in stamps:
+                if not stamp:
+                    continue
+                day_iso = str(stamp)[:10]
+                try:
+                    day_value = date.fromisoformat(day_iso)
+                except ValueError:
+                    continue
+                if start_day <= day_value <= end_day:
+                    activity.setdefault(day_iso, {})[int(row["id"])] = str(row["title"])
+
+        result: list[dict[str, str]] = []
+        persian_ordinals = ("اول", "دوم")
+        for week_index in range((days + 6) // 7):
+            week_start = start_day + timedelta(days=week_index * 7)
+            week_end = min(week_start + timedelta(days=6), end_day)
+            ordinal = persian_ordinals[week_index] if week_index < len(persian_ordinals) else fa_digits(week_index + 1)
+            result.append({
+                "rowType": "week",
+                "label": f"هفته {ordinal} · {jalali_string(week_start.isoformat())} تا {jalali_string(week_end.isoformat())}",
+                "title": "", "date": "", "conversationId": "",
+            })
+
+            for offset in range(7):
+                current = week_start + timedelta(days=offset)
+                if current > week_end:
+                    break
+                day_iso = current.isoformat()
+                result.append({
+                    "rowType": "day",
+                    "label": jalali_string(day_iso),
+                    "title": "", "date": day_iso, "conversationId": "",
+                })
+                day_cubes = activity.get(day_iso, {})
+                if not day_cubes:
+                    result.append({
+                        "rowType": "empty", "label": "مکعبی ثبت نشده است",
+                        "title": "", "date": day_iso, "conversationId": "",
+                    })
+                else:
+                    for conversation_id, title in sorted(day_cubes.items(), key=lambda item: item[0]):
+                        result.append({
+                            "rowType": "cube", "label": "", "title": title,
+                            "date": day_iso, "conversationId": str(conversation_id),
+                        })
+        return result
 
     def activity_dates(self) -> set[str]:
-        return {row[0] for row in self.conn.execute("SELECT DISTINCT substr(updated_at,1,10) FROM conversations")}
+        dates: set[str] = set()
+        for row in self.conn.execute("SELECT created_at, updated_at FROM conversations"):
+            dates.add(str(row[0])[:10])
+            dates.add(str(row[1])[:10])
+        dates.update(
+            str(row[0])[:10]
+            for row in self.conn.execute("SELECT DISTINCT created_at FROM messages")
+        )
+        return dates
 
 
 # ---------------------------------------------------------------------------
@@ -396,7 +499,10 @@ class MessageModel(DictListModel):
 
 class HistoryModel(DictListModel):
     def __init__(self):
-        super().__init__({"title": b"title", "date": b"date", "dateLabel": b"dateLabel"})
+        super().__init__({
+            "rowType": b"rowType", "label": b"label", "title": b"title",
+            "date": b"date", "conversationId": b"conversationId",
+        })
 
 
 # ---------------------------------------------------------------------------
@@ -446,9 +552,10 @@ class AppController(QObject):
         self.dataChanged.emit()
 
     def _refresh_conversations(self):
-        rows = self.repo.conversations()
-        if self._selected_date:
-            rows = [row for row in rows if row["activity_date"] == self._selected_date]
+        rows = (
+            self.repo.conversations_for_date(self._selected_date)
+            if self._selected_date else self.repo.conversations()
+        )
         formatted = []
         for row in rows:
             row["statusLabel"] = STATUS_LABELS.get(row["status"], row["status"])
@@ -458,7 +565,7 @@ class AppController(QObject):
         self.conversationsModel.set_rows(formatted)
 
     def _refresh_history(self):
-        self.historyModel.set_rows(self.repo.history(15))
+        self.historyModel.set_rows(self.repo.history(14))
 
     def _refresh_messages(self):
         if not self._current_id:

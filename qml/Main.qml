@@ -121,9 +121,12 @@ ApplicationWindow {
         id: mainCanvas
         anchors.top: topBar.bottom
         anchors.left: parent.left
-        anchors.right: sideRail.left
+        // When the teal right panel opens, the main canvas relinquishes its
+        // width instead of remaining underneath the panel.
+        anchors.right: rightDrawer.visible ? rightDrawer.left : sideRail.left
         anchors.bottom: parent.bottom
         clip: true
+        Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
         Rectangle { anchors.fill: parent; color: "#f5f8f7"; z: -1 }
 
@@ -159,97 +162,113 @@ ApplicationWindow {
             }
         }
 
-        Flow {
-            id: cardsFlow
+        // A scrollable card area lets the main page reflow when the right
+        // calendar/history drawer takes part of the window width.
+        Flickable {
+            id: cardsScroller
             anchors.top: parent.top
             anchors.topMargin: 104
+            anchors.left: parent.left
             anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: 30
             anchors.rightMargin: 30
-            width: Math.min(parent.width - 60, 1120)
-            spacing: 22
-            flow: Flow.LeftToRight
-            layoutDirection: Qt.RightToLeft
+            clip: true
+            contentWidth: width
+            contentHeight: cardsFlow.height + 20
+            boundsBehavior: Flickable.StopAtBounds
 
-            Repeater {
-                model: appController.conversationModel
-                delegate: Rectangle {
-                    width: 190
-                    height: 218
-                    radius: 17
-                    color: root.statusColor(model.status)
-                    border.width: model.status === "approved2" ? 1 : 0
-                    border.color: "#0e6f68"
+            Flow {
+                id: cardsFlow
+                x: 0
+                y: 0
+                width: cardsScroller.width
+                height: implicitHeight
+                spacing: 22
+                flow: Flow.LeftToRight
+                layoutDirection: Qt.RightToLeft
 
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (appController.openConversation(model.id)) {
-                                chatOverlay.visible = true
+                Repeater {
+                    model: appController.conversationModel
+                    delegate: Rectangle {
+                        width: 190
+                        height: 218
+                        radius: 17
+                        color: root.statusColor(model.status)
+                        border.width: model.status === "approved2" ? 1 : 0
+                        border.color: "#0e6f68"
+    
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (appController.openConversation(model.id)) {
+                                    chatOverlay.visible = true
+                                }
                             }
                         }
-                    }
-                    Column {
-                        anchors.fill: parent
-                        anchors.margins: 17
-                        spacing: 10
-                        Text {
-                            text: model.title
-                            width: parent.width
-                            horizontalAlignment: Text.AlignRight
-                            color: root.statusTextColor(model.status)
-                            font.pixelSize: 18
-                            font.weight: Font.DemiBold
-                            wrapMode: Text.WordWrap
-                        }
-                        Text {
-                            visible: model.status === "rejected" && model.reason !== ""
-                            text: "علت: " + model.reason
-                            width: parent.width
-                            horizontalAlignment: Text.AlignRight
-                            color: root.statusTextColor(model.status)
-                            font.pixelSize: 13
-                            wrapMode: Text.WordWrap
-                            maximumLineCount: 3
-                        }
-                        Text {
-                            visible: model.status === "approved1" || model.status === "approved2"
-                            text: "تعداد: " + model.quantity
-                            width: parent.width
-                            horizontalAlignment: Text.AlignRight
-                            color: root.statusTextColor(model.status)
-                            font.pixelSize: 14
-                            wrapMode: Text.WordWrap
-                        }
-                        Text {
-                            visible: model.status === "approved1" || model.status === "approved2"
-                            text: "منبع: " + model.source
-                            width: parent.width
-                            horizontalAlignment: Text.AlignRight
-                            color: root.statusTextColor(model.status)
-                            font.pixelSize: 13
-                            wrapMode: Text.WordWrap
-                        }
-                        Item { width: 1; height: 1 }
-                        Item { width: 1; height: 3 }
-                        Rectangle { width: parent.width; height: 1; color: root.statusTextColor(model.status); opacity: 0.18 }
-                        Text {
-                            width: parent.width
-                            text: model.statusLabel
-                            color: root.statusTextColor(model.status)
-                            opacity: 0.90
-                            font.pixelSize: 11
-                            font.weight: Font.DemiBold
-                            horizontalAlignment: Text.AlignRight
-                        }
-                        Text {
-                            width: parent.width
-                            text: "آخرین اقدام: " + model.updatedBy
-                            color: root.statusTextColor(model.status)
-                            opacity: 0.76
-                            font.pixelSize: 10
-                            horizontalAlignment: Text.AlignRight
-                            elide: Text.ElideRight
+                        Column {
+                            anchors.fill: parent
+                            anchors.margins: 17
+                            spacing: 10
+                            Text {
+                                text: model.title
+                                width: parent.width
+                                horizontalAlignment: Text.AlignRight
+                                color: root.statusTextColor(model.status)
+                                font.pixelSize: 18
+                                font.weight: Font.DemiBold
+                                wrapMode: Text.WordWrap
+                            }
+                            Text {
+                                visible: model.status === "rejected" && model.reason !== ""
+                                text: "علت: " + model.reason
+                                width: parent.width
+                                horizontalAlignment: Text.AlignRight
+                                color: root.statusTextColor(model.status)
+                                font.pixelSize: 13
+                                wrapMode: Text.WordWrap
+                                maximumLineCount: 3
+                            }
+                            Text {
+                                visible: model.status === "approved1" || model.status === "approved2"
+                                text: "تعداد: " + model.quantity
+                                width: parent.width
+                                horizontalAlignment: Text.AlignRight
+                                color: root.statusTextColor(model.status)
+                                font.pixelSize: 14
+                                wrapMode: Text.WordWrap
+                            }
+                            Text {
+                                visible: model.status === "approved1" || model.status === "approved2"
+                                text: "منبع: " + model.source
+                                width: parent.width
+                                horizontalAlignment: Text.AlignRight
+                                color: root.statusTextColor(model.status)
+                                font.pixelSize: 13
+                                wrapMode: Text.WordWrap
+                            }
+                            Item { width: 1; height: 1 }
+                            Item { width: 1; height: 3 }
+                            Rectangle { width: parent.width; height: 1; color: root.statusTextColor(model.status); opacity: 0.18 }
+                            Text {
+                                width: parent.width
+                                text: model.statusLabel
+                                color: root.statusTextColor(model.status)
+                                opacity: 0.90
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                                horizontalAlignment: Text.AlignRight
+                            }
+                            Text {
+                                width: parent.width
+                                text: "آخرین اقدام: " + model.updatedBy
+                                color: root.statusTextColor(model.status)
+                                opacity: 0.76
+                                font.pixelSize: 10
+                                horizontalAlignment: Text.AlignRight
+                                elide: Text.ElideRight
+                            }
                         }
                     }
                 }
@@ -429,7 +448,7 @@ ApplicationWindow {
                     anchors.fill: parent
                     anchors.margins: 8
                     layoutDirection: Qt.RightToLeft
-                    Text { text: "۱۵ روز گذشته"; color: "white"; font.pixelSize: 15; verticalAlignment: Text.AlignVCenter; Layout.fillWidth: true }
+                    Text { text: "۱۴ روز گذشته"; color: "white"; font.pixelSize: 15; verticalAlignment: Text.AlignVCenter; Layout.fillWidth: true }
                     Text { text: "⌄"; color: "white"; font.pixelSize: 22; verticalAlignment: Text.AlignVCenter }
                 }
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: drawerMode = "history" }
@@ -443,7 +462,7 @@ ApplicationWindow {
             visible: drawerMode === "history"
             Row {
                 width: parent.width; height: 36; layoutDirection: Qt.RightToLeft
-                Text { text: "۱۵ روز گذشته"; color: "white"; font.pixelSize: 20; verticalAlignment: Text.AlignVCenter; Layout.fillWidth: true }
+                Text { text: "تاریخچه دو هفته اخیر"; color: "white"; font.pixelSize: 20; verticalAlignment: Text.AlignVCenter; Layout.fillWidth: true }
                 Button {
                     text: "بازگشت"
                     onClicked: drawerMode = "calendar"
@@ -462,29 +481,97 @@ ApplicationWindow {
             }
             Rectangle { width: parent.width; height: 1; color: "#0b5f59" }
             ListView {
+                id: twoWeekHistory
                 width: parent.width
                 height: parent.height - 55
                 clip: true
-                spacing: 0
+                spacing: 5
                 model: appController.historyModelProperty
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                 delegate: Item {
                     width: ListView.view.width
-                    height: 62
-                    Column {
+                    height: model.rowType === "week" ? 43
+                          : model.rowType === "day" ? 34
+                          : model.rowType === "cube" ? 31 : 25
+
+                    Rectangle {
                         anchors.fill: parent
-                        anchors.margins: 8
-                        spacing: 4
+                        visible: model.rowType === "week"
+                        radius: 7
+                        color: "#0d625c"
                         Text {
-                            text: model.title
-                            width: parent.width
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            text: model.label
                             color: "white"
-                            font.pixelSize: 15
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
                             horizontalAlignment: Text.AlignRight
+                            verticalAlignment: Text.AlignVCenter
                             elide: Text.ElideRight
                         }
-                        Rectangle { width: parent.width; height: 2; color: "#0b5f59" }
                     }
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { appController.openHistoryItem(model.date); drawerMode = "calendar" } }
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.leftMargin: 4
+                        anchors.rightMargin: 4
+                        anchors.topMargin: 3
+                        anchors.bottomMargin: 3
+                        visible: model.rowType === "day"
+                        radius: 5
+                        color: "#23877e"
+                        Text {
+                            anchors.fill: parent
+                            anchors.leftMargin: 9
+                            anchors.rightMargin: 9
+                            text: model.label
+                            color: "white"
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                            horizontalAlignment: Text.AlignRight
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                    }
+                    Text {
+                        visible: model.rowType === "cube"
+                        anchors.fill: parent
+                        anchors.rightMargin: 13
+                        text: "•  " + model.title
+                        color: "#f3fbf9"
+                        font.pixelSize: 13
+                        horizontalAlignment: Text.AlignRight
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        visible: model.rowType === "empty"
+                        anchors.fill: parent
+                        anchors.rightMargin: 15
+                        text: model.label
+                        color: "#c4d9d5"
+                        font.pixelSize: 11
+                        font.italic: true
+                        horizontalAlignment: Text.AlignRight
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    Rectangle {
+                        visible: model.rowType === "cube"
+                        anchors.bottom: parent.bottom
+                        anchors.right: parent.right
+                        width: parent.width - 18
+                        height: 1
+                        color: "#0b5f59"
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: model.rowType === "day" || model.rowType === "cube"
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: {
+                            appController.openHistoryItem(model.date)
+                            drawerMode = "calendar"
+                        }
+                    }
                 }
             }
         }

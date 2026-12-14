@@ -108,16 +108,70 @@ class JamPogeunRegressionTests(unittest.TestCase):
         self.controller.createConversation("مکعب تاریخچه")
         self.assertTrue(any(r["title"] == "مکعب تاریخچه" for r in self.controller.historyModel._rows))
         model = self.controller.historyModel
-        index = model.index(0, 0)
-        self.assertTrue(model.data(index, self._role(model, "title")))
+        cube_row = next(i for i, row in enumerate(model._rows) if row["rowType"] == "cube")
+        index = model.index(cube_row, 0)
+        self.assertEqual(model.data(index, self._role(model, "title")), "مکعب تاریخچه")
         self.assertTrue(model.data(index, self._role(model, "date")))
 
-    def test_history_excludes_activity_older_than_15_days(self):
+
+    def test_two_week_history_has_two_ascending_week_sections_and_14_days(self):
+        rows = self.repo.history(14)
+        week_rows = [row for row in rows if row["rowType"] == "week"]
+        day_rows = [row for row in rows if row["rowType"] == "day"]
+        self.assertEqual(len(week_rows), 2)
+        self.assertEqual(len(day_rows), 14)
+        self.assertIn("هفته اول", week_rows[0]["label"])
+        self.assertIn("هفته دوم", week_rows[1]["label"])
+        dates = [app.date.fromisoformat(row["date"]) for row in day_rows]
+        self.assertEqual(dates, sorted(dates))
+        self.assertEqual((dates[-1] - dates[0]).days, 13)
+        self.assertEqual(dates[-1], app.system_local_date())
+
+    def test_two_week_history_places_cube_name_under_its_activity_date(self):
+        self.controller.createConversation("مکعب تاریخ‌دار")
+        cid = self.controller.currentId
+        activity_day = app.system_local_date() - app.timedelta(days=2)
+        stamp = app.datetime.combine(activity_day, app.datetime.min.time()).isoformat(timespec="seconds")
+        self.repo.update_conversation(cid, created_at=stamp, updated_at=stamp)
+        self.repo.conn.execute(
+            "UPDATE messages SET created_at=? WHERE conversation_id=?",
+            (stamp, cid),
+        )
+        self.repo.conn.commit()
+        rows = self.repo.history(14)
+        cube_rows = [row for row in rows if row["rowType"] == "cube"]
+        self.assertTrue(any(row["title"] == "مکعب تاریخ‌دار" and row["date"] == activity_day.isoformat() for row in cube_rows))
+
+    def test_opening_a_history_day_shows_cubes_with_message_activity_on_that_day(self):
+        self.controller.createConversation("مکعب پیام قدیمی")
+        cid = self.controller.currentId
+        activity_day = app.system_local_date() - app.timedelta(days=3)
+        stamp = app.datetime.combine(activity_day, app.datetime.min.time()).isoformat(timespec="seconds")
+        self.repo.update_conversation(cid, created_at=stamp, updated_at=app.system_local_now().isoformat(timespec="seconds"))
+        self.repo.conn.execute(
+            "UPDATE messages SET created_at=? WHERE conversation_id=?", (stamp, cid)
+        )
+        self.repo.conn.commit()
+        self.controller.openHistoryItem(activity_day.isoformat())
+        self.assertEqual(self.controller.conversationCount, 1)
+        self.assertEqual(self.controller.conversationsModel._rows[0]["title"], "مکعب پیام قدیمی")
+
+    def test_two_week_history_includes_empty_day_rows(self):
+        rows = self.repo.history(14)
+        empty_days = [row for row in rows if row["rowType"] == "empty"]
+        self.assertEqual(len(empty_days), 14)
+        self.assertTrue(all(row["label"] == "مکعبی ثبت نشده است" for row in empty_days))
+
+    def test_history_excludes_activity_older_than_two_week_window(self):
         recent_id = self.repo.create_conversation("اخیر", "Test User")
         old_id = self.repo.create_conversation("قدیمی", "Test User")
         old_stamp = (app.system_local_now() - app.timedelta(days=16)).isoformat(timespec="seconds")
-        self.repo.update_conversation(old_id, updated_at=old_stamp)
-        titles = {r["title"] for r in self.repo.history(15)}
+        self.repo.update_conversation(old_id, created_at=old_stamp, updated_at=old_stamp)
+        self.repo.conn.execute(
+            "UPDATE messages SET created_at=? WHERE conversation_id=?", (old_stamp, old_id)
+        )
+        self.repo.conn.commit()
+        titles = {r["title"] for r in self.repo.history(14) if r["rowType"] == "cube"}
         self.assertIn("اخیر", titles)
         self.assertNotIn("قدیمی", titles)
 
@@ -309,6 +363,70 @@ class JamPogeunRegressionTests(unittest.TestCase):
             self.assertEqual(app.jalali_to_gregorian(jy, jm, jd), original)
         self.assertEqual(app.jalali_month_length(1403, 12), 30)
         self.assertEqual(app.jalali_month_length(1404, 12), 29)
+
+
+    def test_upgrade_clears_all_four_assistant_seed_cubes_but_keeps_real_cubes(self):
+        legacy_path = Path(self.temp_dir.name) / "seed_history.sqlite3"
+        legacy = sqlite3.connect(legacy_path)
+        legacy.execute("PRAGMA foreign_keys=ON")
+        legacy.executescript("""
+            CREATE TABLE conversations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, status TEXT NOT NULL,
+                quantity TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL, created_by TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id INTEGER NOT NULL,
+                sender TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL,
+                FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+            );
+            CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        """)
+        # Simulate an existing v1.0 database whose earlier migration already ran.
+        legacy.execute(
+            "INSERT INTO app_meta(key,value) VALUES('legacy_demo_cubes_removed_v1','1')"
+        )
+        stamp = app.system_local_now().isoformat(timespec="seconds")
+        demo_titles = ("کاغذ A4", "کارتریج چاپگر", "تونر مشکی", "دفتر ۱۰۰ برگ")
+        for title in demo_titles:
+            cur = legacy.execute(
+                "INSERT INTO conversations(title,status,created_at,updated_at,created_by,updated_by) VALUES(?,?,?,?,?,?)",
+                (title, "pending", stamp, stamp, "کاربر نمونه", "کاربر نمونه"),
+            )
+            legacy.execute(
+                "INSERT INTO messages(conversation_id,sender,text,created_at) VALUES(?,?,?,?)",
+                (cur.lastrowid, "کاربر نمونه", "پیام نمونه", stamp),
+            )
+        real = legacy.execute(
+            "INSERT INTO conversations(title,status,created_at,updated_at,created_by,updated_by) VALUES(?,?,?,?,?,?)",
+            ("مکعب واقعی", "pending", stamp, stamp, "Pou", "Pou"),
+        )
+        legacy.execute(
+            "INSERT INTO messages(conversation_id,sender,text,created_at) VALUES(?,?,?,?)",
+            (real.lastrowid, "Pou", "پیام واقعی", stamp),
+        )
+        legacy.commit()
+        legacy.close()
+
+        migrated = app.Repository(legacy_path)
+        try:
+            self.assertEqual([row["title"] for row in migrated.conversations()], ["مکعب واقعی"])
+            self.assertEqual(len(migrated.messages(real.lastrowid)), 1)
+            self.assertEqual(
+                migrated.conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0], 1
+            )
+            # A later real item with a former demo title is not removed again.
+            migrated.create_conversation("کاغذ A4", "Pou")
+        finally:
+            migrated.close()
+
+        reopened = app.Repository(legacy_path)
+        try:
+            titles = {row["title"] for row in reopened.conversations()}
+            self.assertEqual(titles, {"مکعب واقعی", "کاغذ A4"})
+        finally:
+            reopened.close()
+
 
 
 

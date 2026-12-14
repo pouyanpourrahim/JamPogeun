@@ -135,7 +135,7 @@ class StaticIntegrityTests(unittest.TestCase):
 
     def test_no_seed_insertion_for_new_install(self):
         # Demo strings may appear only in the one-time legacy migration.
-        self.assertIn("legacy_demo_cubes_removed_v1", self.python)
+        self.assertIn("assistant_demo_history_cleared_v1", self.python)
         self.assertIn("def create_conversation", self.python)
         self.assertIn("INSERT INTO conversations(title,status,created_at,updated_at,created_by,updated_by)", self.python)
 
@@ -146,6 +146,25 @@ class StaticIntegrityTests(unittest.TestCase):
         self.assertIn('return "#ed1c2b"', self.qml)
         self.assertIn('return "#afe51b"', self.qml)
         self.assertIn('return "#14877e"', self.qml)
+
+
+    def test_main_canvas_reflows_around_right_drawer(self):
+        self.assertIn('anchors.right: rightDrawer.visible ? rightDrawer.left : sideRail.left', self.qml)
+        self.assertIn('id: cardsScroller', self.qml)
+        self.assertIn('contentHeight: cardsFlow.height + 20', self.qml)
+
+    def test_history_is_grouped_into_14_chronological_days(self):
+        self.assertIn('self.repo.history(14)', self.python)
+        self.assertIn('persian_ordinals = ("اول", "دوم")', self.python)
+        self.assertIn('rowType === "week"', self.qml)
+        self.assertIn('rowType === "day"', self.qml)
+        self.assertIn('تاریخچه دو هفته اخیر', self.qml)
+        self.assertNotIn('۱۵ روز گذشته', self.qml)
+
+    def test_demo_history_migration_is_one_time_and_targets_assistant_seed_identity(self):
+        self.assertIn('assistant_demo_history_cleared_v1', self.python)
+        self.assertIn('("کاربر نمونه", *sample_titles)', self.python)
+        self.assertIn('DELETE FROM messages WHERE conversation_id IN', self.python)
 
     def test_no_delete_control_is_exposed(self):
         self.assertNotRegex(self.qml, r'text\s*:\s*"حذف"')
